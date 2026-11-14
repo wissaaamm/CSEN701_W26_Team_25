@@ -1,0 +1,1 @@
+[2026-11-14] ok so if you take a look at the claude.md file, one of the hardest parts of the project is the voice classifier on board. can you tell me options on how to do it? the one who should win is the easiest and would get us best results while still being able to run on the microcontroller
