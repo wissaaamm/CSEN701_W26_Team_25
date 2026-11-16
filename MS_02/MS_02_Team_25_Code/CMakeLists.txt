@@ -33,8 +33,7 @@ project(MS_02_Team_25_Code C CXX ASM)
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
-# Which test in tests/main_test.cpp to build (see the list at the top of that file).
-# Change here or with: cmake -DTEST_MODE=2 ..
+# test to build, see top of tests/main_test.cpp
 set(TEST_MODE 6 CACHE STRING "MS2 test mode to build")
 
 add_executable(MS_02_Team_25_Code
@@ -45,6 +44,7 @@ add_executable(MS_02_Team_25_Code
         drivers/limit_switch.cpp
         drivers/servo.cpp
         drivers/motor_l298n.cpp
+        drivers/mic_max9814.cpp
 )
 
 target_compile_definitions(MS_02_Team_25_Code PRIVATE TEST_MODE=${TEST_MODE})
@@ -69,6 +69,8 @@ target_link_libraries(MS_02_Team_25_Code
         hardware_clocks
         hardware_irq
         hardware_sync
+        hardware_adc
+        hardware_dma
 )
 
 pico_add_extra_outputs(MS_02_Team_25_Code)

@@ -10,7 +10,7 @@ void Button::init() {
     gpio_init(pin_);
     gpio_set_dir(pin_, GPIO_IN);
     gpio_pull_up(pin_);
-    busy_wait_us(50);  // let the pull-up charge the line before the first read
+    busy_wait_us(50);   // let the pull-up settle
 
     raw_last_ = read_raw();
     stable_ = raw_last_;
@@ -20,7 +20,7 @@ void Button::init() {
 }
 
 bool Button::read_raw() const {
-    return !gpio_get(pin_);  // active LOW
+    return !gpio_get(pin_);
 }
 
 void Button::update() {
@@ -28,11 +28,9 @@ void Button::update() {
     const uint64_t now = time_us_64();
 
     if (raw != raw_last_) {
-        // Still bouncing: restart the stability timer.
         raw_last_ = raw;
         last_change_us_ = now;
     } else if (raw != stable_ && (now - last_change_us_) >= debounce_us_) {
-        // Stable long enough in a new state: accept it.
         stable_ = raw;
         if (stable_) {
             pressed_event_ = true;

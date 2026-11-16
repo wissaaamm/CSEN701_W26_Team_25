@@ -7,8 +7,7 @@
 #include "hardware/gpio.h"
 #include "hardware/pwm.h"
 
-// Counter runs 0..999, so the duty in percent * 10 is the compare level.
-// Level 1000 (> wrap) keeps the output permanently high = true 100 %.
+// level = duty% * 10, and 1000 (> wrap) means fully on
 static constexpr uint16_t MOTOR_PWM_WRAP = 999;
 
 MotorL298N::MotorL298N(unsigned ena, unsigned in1, unsigned in2,
@@ -34,12 +33,12 @@ void MotorL298N::init() {
 
         gpio_set_function(s->en, GPIO_FUNC_PWM);
         pwm_set_gpio_level(s->en, 0);
-        // ENA (GP2) and ENB (GP3) share slice 1, same config for both.
         pwm_init(pwm_gpio_to_slice_num(s->en), &cfg, true);
     }
     stop();
 }
 
+// any non-zero speed gets mapped to MIN_DUTY..100% so the motors don't just hum
 uint16_t MotorL298N::pct_to_level(int magnitude_pct) {
     if (magnitude_pct <= 0) {
         return 0;
@@ -58,19 +57,29 @@ void MotorL298N::drive(const Side &s, int pct) {
     }
     const int magnitude = pct >= 0 ? pct : -pct;
 
-    // Disable while the direction pins change, then apply the new duty.
-    pwm_set_gpio_level(s.en, 0);
     if (magnitude == 0) {
+        pwm_set_gpio_level(s.en, 0);
         gpio_put(s.in_a, false);
         gpio_put(s.in_b, false);
         return;
     }
-    gpio_put(s.in_a, forward);
-    gpio_put(s.in_b, !forward);
+    const bool dir_ok = gpio_get_out_level(s.in_a) == forward &&
+                        gpio_get_out_level(s.in_b) == !forward;
+    if (!dir_ok) {
+        pwm_set_gpio_level(s.en, 0);
+        gpio_put(s.in_a, forward);
+        gpio_put(s.in_b, !forward);
+    }
     pwm_set_gpio_level(s.en, pct_to_level(magnitude));
+
+    // the limit switch ISR might have fired in the middle of this, undo if so
+    if (locked_) {
+        pwm_set_gpio_level(s.en, 0);
+    }
 }
 
 void MotorL298N::set_left(int pct) {
+    if (locked_) return;
     if (pct > 100) pct = 100;
     if (pct < -100) pct = -100;
     left_pct_ = pct;
@@ -78,6 +87,7 @@ void MotorL298N::set_left(int pct) {
 }
 
 void MotorL298N::set_right(int pct) {
+    if (locked_) return;
     if (pct > 100) pct = 100;
     if (pct < -100) pct = -100;
     right_pct_ = pct;
@@ -89,12 +99,16 @@ void MotorL298N::set(int left_pct, int right_pct) {
     set_right(right_pct);
 }
 
-// ISR-safe: only register writes, no blocking, no SDK calls that lock.
 void MotorL298N::stop() {
     pwm_set_gpio_level(left_.en, 0);
     pwm_set_gpio_level(right_.en, 0);
     left_pct_ = 0;
     right_pct_ = 0;
+}
+
+void MotorL298N::emergency_stop() {
+    locked_ = true;   // has to be set before stop(), see drive()
+    stop();
 }
 
 void MotorL298N::brake() {

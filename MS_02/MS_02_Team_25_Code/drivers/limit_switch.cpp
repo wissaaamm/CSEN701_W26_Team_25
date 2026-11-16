@@ -16,24 +16,21 @@ void LimitSwitch::init() {
     gpio_init(pin_);
     gpio_set_dir(pin_, GPIO_IN);
     gpio_pull_up(pin_);
-    busy_wait_us(50);  // let the pull-up settle before enabling the IRQ
+    busy_wait_us(50);
 
     instance_ = this;
     triggered_ = false;
     press_count_ = 0;
     last_edge_us_ = time_us_64();
 
-    // A raw per-pin handler lets other drivers use GPIO IRQs on other pins
-    // without fighting over the SDK's single shared GPIO callback.
+    // raw handler so other pins can still use their own gpio irqs
     gpio_acknowledge_irq(pin_, EDGE_MASK);
     gpio_add_raw_irq_handler(pin_, &LimitSwitch::irq_handler);
-    // Both edges: rising edges are only used to reset the "quiet" timer.
     gpio_set_irq_enabled(pin_, EDGE_MASK, true);
     irq_set_enabled(IO_IRQ_BANK0, true);
 }
 
 void LimitSwitch::set_callback(Callback cb, void *ctx) {
-    // Update both fields atomically with respect to the ISR.
     const uint32_t saved = save_and_disable_interrupts();
     callback_ = cb;
     callback_ctx_ = ctx;
@@ -41,10 +38,11 @@ void LimitSwitch::set_callback(Callback cb, void *ctx) {
 }
 
 bool LimitSwitch::is_pressed() const {
-    return !gpio_get(pin_);  // active LOW
+    return !gpio_get(pin_);
 }
 
-// ISR: keep it short. No printf, no sleeping.
+// A falling edge only counts if the line was quiet for debounce_us_ before it.
+// That way the first touch is accepted instantly and bounce/release chatter is ignored.
 void LimitSwitch::irq_handler() {
     LimitSwitch *self = instance_;
     if (self == nullptr) {
@@ -57,10 +55,10 @@ void LimitSwitch::irq_handler() {
     gpio_acknowledge_irq(self->pin_, events);
 
     const uint64_t now = time_us_64();
-    const bool line_was_quiet = (now - self->last_edge_us_) >= self->debounce_us_;
+    const bool quiet = (now - self->last_edge_us_) >= self->debounce_us_;
     self->last_edge_us_ = now;
 
-    if ((events & GPIO_IRQ_EDGE_FALL) && line_was_quiet) {
+    if ((events & GPIO_IRQ_EDGE_FALL) && quiet) {
         self->triggered_ = true;
         self->press_count_ = self->press_count_ + 1;
         if (self->callback_ != nullptr) {

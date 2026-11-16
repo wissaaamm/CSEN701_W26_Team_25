@@ -4,6 +4,7 @@
 #include "hardware/clocks.h"
 #include "hardware/gpio.h"
 #include "hardware/pwm.h"
+#include "hardware/sync.h"
 #include "pico/stdlib.h"
 
 Buzzer::Buzzer(unsigned pin) : pin_(pin) {}
@@ -23,15 +24,12 @@ void Buzzer::init() {
     sounding_ = false;
 }
 
-// ---- raw on/off ------------------------------------------------------------
-
 void Buzzer::sound_on() {
     if (BUZZER_IS_ACTIVE) {
         gpio_put(pin_, true);
         return;
     }
-    // Passive: pick the smallest clock divider that lets the period fit the
-    // 16-bit counter, then set wrap for the requested frequency, 50 % duty.
+    // passive: smallest divider that fits the period in 16 bits, 50% duty
     const uint32_t freq = tone_hz_ ? tone_hz_ : BUZZER_DEFAULT_TONE_HZ;
     const uint32_t sys_hz = clock_get_hz(clk_sys);
     uint32_t div = sys_hz / (freq * 65536u) + 1u;
@@ -55,8 +53,6 @@ void Buzzer::sound_off() {
         pwm_set_gpio_level(pin_, 0);
     }
 }
-
-// ---- public API ------------------------------------------------------------
 
 void Buzzer::on() {
     cancel();
@@ -101,13 +97,13 @@ bool Buzzer::beep(uint32_t count, uint32_t on_ms, uint32_t off_ms) {
     sound_on();
 
     const alarm_id_t id = add_alarm_in_us(on_us_, &Buzzer::alarm_callback, this, true);
-    if (id < 0) {           // no free alarm slot
+    if (id < 0) {
         busy_ = false;
         sounding_ = false;
         sound_off();
         return false;
     }
-    if (id > 0) {           // id == 0 means it already fired and finished
+    if (id > 0) {   // 0 means it already fired
         alarm_id_ = id;
     }
     return true;
@@ -118,19 +114,29 @@ bool Buzzer::error_pattern() {
 }
 
 void Buzzer::cancel() {
-    if (busy_ && alarm_id_ > 0) {
-        cancel_alarm(alarm_id_);
-    }
-    alarm_id_ = 0;
+    // irqs off so the alarm can't run while we grab and clear the state
+    const uint32_t irq = save_and_disable_interrupts();
+    const bool was_busy = busy_;
+    const alarm_id_t id = alarm_id_;
     busy_ = false;
     sounding_ = false;
+    alarm_id_ = 0;
+    restore_interrupts(irq);
+
+    if (was_busy && id > 0) {
+        cancel_alarm(id);
+    }
     sound_off();
 }
 
-// Runs in IRQ context: keep it short (no printf, no sleeping).
-// Returning > 0 reschedules the alarm that many microseconds later; 0 stops it.
-int64_t Buzzer::alarm_callback(alarm_id_t /*id*/, void *user_data) {
+// runs in irq context. returning > 0 reschedules, 0 stops
+int64_t Buzzer::alarm_callback(alarm_id_t, void *user_data) {
     Buzzer *self = static_cast<Buzzer *>(user_data);
+
+    if (!self->busy_) {
+        self->sound_off();
+        return 0;
+    }
 
     if (self->sounding_) {
         self->sound_off();

@@ -1,22 +1,11 @@
-/**
- * @file main_test.cpp
- * @brief MS2 test harness: exercises each driver on the real hardware.
- *
- * Select the test with TEST_MODE. Either edit the default below or pass it
- * from CMake:  cmake -DTEST_MODE=2 ..
- *
- *   1  MIC -> RGB brightness          (TODO: mic driver)
- *   2  Button -> LED                  pressed = green, released = off
- *   3  Limit switch -> LED + buzzer   held = blue, each press = one beep
- *   4  Motors (LIFT THE CAR!)         press button to run: ramps, reverse, turns, brake;
- *                                     limit switch aborts and stops instantly
- *   5  Servo                          calibration points, sweep, reward move
- *   6  RGB LED                        R, G, B, white, then brightness fades
- *   7  Buzzer                         single beep, blocking + non-blocking error pattern
- *   8  All-in-one demo                (TODO: after all drivers exist)
- *
- * Output goes to USB serial (open the COM port at any baud rate).
- */
+// MS2 driver tests. Pick one with TEST_MODE (in CMakeLists or cmake -DTEST_MODE=n)
+//   1 mic -> led brightness
+//   2 button -> led
+//   3 limit switch -> led + buzzer
+//   4 motors (lift the car first!)
+//   5 servo
+//   6 rgb led
+//   7 buzzer
 #include <cstdio>
 
 #include "pico/stdlib.h"
@@ -25,6 +14,7 @@
 #include "buzzer.h"
 #include "config.h"
 #include "limit_switch.h"
+#include "mic_max9814.h"
 #include "motor_l298n.h"
 #include "rgb_led.h"
 #include "servo.h"
@@ -39,19 +29,56 @@ static Button      button;
 static LimitSwitch limit_switch;
 static Servo       servo;
 static MotorL298N  motors;
+static MicMax9814  mic;
 
-// ---------------------------------------------------------------------------
-// Test 3: Limit switch -> LED + buzzer
-// ---------------------------------------------------------------------------
+[[noreturn]] static void test_mic() {
+    printf("test 1: mic -> led\n");
+    if (!mic.init()) {
+        printf("no free dma channels for the mic\n");
+        led.set(rgb::RED);
+        while (true) tight_loop_contents();
+    }
+    mic.start();
+    led.set(rgb::GREEN);
+    led.set_brightness(0);
+
+    static int16_t block[MicMax9814::BLOCK_SAMPLES];
+    uint32_t shown = 0;
+    uint32_t blocks = 0;
+    while (true) {
+        if (!mic.read_block(block)) {
+            tight_loop_contents();
+            continue;
+        }
+        const uint32_t rms = mic.level_rms();
+
+        uint32_t target = 0;
+        if (rms > MIC_LED_NOISE_FLOOR) {
+            target = (rms - MIC_LED_NOISE_FLOOR) * 255u /
+                     (MIC_LED_FULL_SCALE - MIC_LED_NOISE_FLOOR);
+            if (target > 255) target = 255;
+        }
+        // jump up fast, fade down slowly so it doesn't flicker
+        shown = target > shown ? target : (shown * 7u) / 8u;
+        led.set_brightness(static_cast<uint8_t>(shown));
+
+        if (++blocks % 4 == 0) {
+            printf("rms %5lu  peak %5u  dc %4u  led %3lu  dropped %lu\n",
+                   static_cast<unsigned long>(rms), mic.level_peak(), mic.dc_offset(),
+                   static_cast<unsigned long>(shown),
+                   static_cast<unsigned long>(mic.blocks_dropped()));
+        }
+    }
+}
+
 [[noreturn]] static void test_limit_switch() {
-    printf("TEST 3: Limit switch. Held = blue LED, each press = one beep.\n");
+    printf("test 3: limit switch\n");
     bool was_down = false;
     while (true) {
         if (limit_switch.triggered()) {
             limit_switch.clear();
-            buzzer.beep(1, 150, 0);  // non-blocking
-            printf("PRESSED (accepted presses = %lu)\n",
-                   static_cast<unsigned long>(limit_switch.press_count()));
+            buzzer.beep(1, 150, 0);
+            printf("pressed (%lu)\n", static_cast<unsigned long>(limit_switch.press_count()));
         }
         const bool down = limit_switch.is_pressed();
         if (down != was_down) {
@@ -65,10 +92,7 @@ static MotorL298N  motors;
     }
 }
 
-// ---------------------------------------------------------------------------
-// Test 4: Motors
-// ---------------------------------------------------------------------------
-/// Sleep that returns false as soon as the limit switch fires.
+// returns false as soon as the limit switch fires
 static bool safe_sleep(uint32_t ms) {
     const absolute_time_t end = make_timeout_time_ms(ms);
     while (!time_reached(end)) {
@@ -80,7 +104,7 @@ static bool safe_sleep(uint32_t ms) {
     return true;
 }
 
-/// Ramp 0 -> 100 -> 0 %. lsign/rsign: +1 forward, -1 reverse, 0 = side off.
+// 0 -> 100 -> 0. sign: 1 forward, -1 reverse, 0 off
 static bool ramp(int lsign, int rsign) {
     for (int p = 0; p <= 100; p += 5) {
         motors.set(lsign * p, rsign * p);
@@ -95,36 +119,36 @@ static bool ramp(int lsign, int rsign) {
 }
 
 static bool motor_sequence() {
-    printf("left side forward ramp\n");
-    if (!ramp(+1, 0)) return false;
-    printf("right side forward ramp\n");
-    if (!ramp(0, +1)) return false;
-    printf("both forward ramp\n");
-    if (!ramp(+1, +1)) return false;
-    printf("both reverse ramp\n");
+    printf("left forward\n");
+    if (!ramp(1, 0)) return false;
+    printf("right forward\n");
+    if (!ramp(0, 1)) return false;
+    printf("both forward\n");
+    if (!ramp(1, 1)) return false;
+    printf("both reverse\n");
     if (!ramp(-1, -1)) return false;
 
-    printf("RIGHT turn split: left %d %%, right %d %% for %lu ms, then stop\n",
-           MOTOR_TURN_FAST_PCT, MOTOR_TURN_SLOW_PCT, static_cast<unsigned long>(T_TURN_MS));
+    printf("right turn: %d / %d for %lu ms\n", MOTOR_TURN_FAST_PCT, MOTOR_TURN_SLOW_PCT,
+           static_cast<unsigned long>(T_TURN_MS));
     motors.set(MOTOR_TURN_FAST_PCT, MOTOR_TURN_SLOW_PCT);
     if (!safe_sleep(T_TURN_MS)) return false;
     motors.stop();
     if (!safe_sleep(1000)) return false;
 
-    printf("LEFT turn split: left %d %%, right %d %% for %lu ms, then stop\n",
-           MOTOR_TURN_SLOW_PCT, MOTOR_TURN_FAST_PCT, static_cast<unsigned long>(T_TURN_MS));
+    printf("left turn: %d / %d for %lu ms\n", MOTOR_TURN_SLOW_PCT, MOTOR_TURN_FAST_PCT,
+           static_cast<unsigned long>(T_TURN_MS));
     motors.set(MOTOR_TURN_SLOW_PCT, MOTOR_TURN_FAST_PCT);
     if (!safe_sleep(T_TURN_MS)) return false;
     motors.stop();
     if (!safe_sleep(1000)) return false;
 
-    printf("forward %d %% for 1 s, then stop (coast)\n", MOTOR_FORWARD_PCT);
+    printf("forward then stop\n");
     motors.set(MOTOR_FORWARD_PCT, MOTOR_FORWARD_PCT);
     if (!safe_sleep(1000)) return false;
     motors.stop();
     if (!safe_sleep(1500)) return false;
 
-    printf("forward %d %% for 1 s, then BRAKE\n", MOTOR_FORWARD_PCT);
+    printf("forward then brake\n");
     motors.set(MOTOR_FORWARD_PCT, MOTOR_FORWARD_PCT);
     if (!safe_sleep(1000)) return false;
     motors.brake();
@@ -134,22 +158,22 @@ static bool motor_sequence() {
 }
 
 [[noreturn]] static void test_motors() {
-    printf("TEST 4: Motors. LIFT THE CAR so the wheels spin freely!\n");
+    printf("test 4: motors, lift the car!\n");
     while (true) {
-        printf("Press the start button to run the sequence...\n");
+        printf("press the button to start\n");
         led.set(rgb::YELLOW);
         while (!button.was_pressed()) {
             sleep_ms(5);
         }
         limit_switch.clear();
+        motors.release_emergency_stop();
         led.set(rgb::GREEN);
 
         if (motor_sequence()) {
-            printf("sequence done\n");
+            printf("done\n");
             led.off();
         } else {
-            motors.stop();  // the ISR already stopped them; this is belt and braces
-            printf("LIMIT SWITCH hit -> motors stopped immediately\n");
+            printf("limit switch -> stopped\n");
             led.set(rgb::BLUE);
             buzzer.beep(1, 300, 0);
             sleep_ms(1500);
@@ -157,24 +181,20 @@ static bool motor_sequence() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Test 5: Servo
-// ---------------------------------------------------------------------------
 [[noreturn]] static void test_servo() {
-    printf("TEST 5: Servo (pulse range %lu..%lu us)\n",
+    printf("test 5: servo (%lu..%lu us)\n",
            static_cast<unsigned long>(SERVO_MIN_PULSE_US),
            static_cast<unsigned long>(SERVO_MAX_PULSE_US));
     while (true) {
-        // Calibration points: check the horn really sits at 0 / 90 / 180 deg.
         const float points[] = {0.0f, 90.0f, 180.0f, 90.0f, 0.0f};
         for (float a : points) {
             servo.set_angle(a);
-            printf("angle %3d deg -> pulse %lu us\n", static_cast<int>(a),
+            printf("%3d deg -> %lu us\n", static_cast<int>(a),
                    static_cast<unsigned long>(servo.pulse_us()));
             sleep_ms(1200);
         }
 
-        printf("sweep 0 -> 180 -> 0\n");
+        printf("sweep\n");
         for (int a = 0; a <= 180; a += 2) {
             servo.set_angle(static_cast<float>(a));
             sleep_ms(20);
@@ -185,13 +205,11 @@ static bool motor_sequence() {
         }
         sleep_ms(1000);
 
-        printf("reward move, blocking (%d deg for %lu ms, then back)\n",
-               static_cast<int>(SERVO_RELEASE_ANGLE),
-               static_cast<unsigned long>(SERVO_RELEASE_HOLD_MS));
+        printf("reward (blocking)\n");
         servo.release_reward_blocking();
         sleep_ms(1500);
 
-        printf("reward move, NON-blocking (LED blue while holding)\n");
+        printf("reward (timer)\n");
         led.set(rgb::BLUE);
         servo.release_reward();
         while (servo.is_busy()) {
@@ -202,29 +220,23 @@ static bool motor_sequence() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Test 2: Button -> LED
-// ---------------------------------------------------------------------------
 [[noreturn]] static void test_button() {
-    printf("TEST 2: Button -> LED. Press = green, release = off.\n");
+    printf("test 2: button -> led\n");
     uint32_t presses = 0;
     while (true) {
         if (button.was_pressed()) {
             ++presses;
             led.set(rgb::GREEN);
-            printf("pressed   (count = %lu)\n", static_cast<unsigned long>(presses));
+            printf("pressed (%lu)\n", static_cast<unsigned long>(presses));
         }
         if (button.was_released()) {
             led.off();
             printf("released\n");
         }
-        sleep_ms(1);  // poll at ~1 kHz, well under the debounce time
+        sleep_ms(1);
     }
 }
 
-// ---------------------------------------------------------------------------
-// Test 6: RGB LED
-// ---------------------------------------------------------------------------
 static void fade(RgbColor c) {
     led.set(c);
     for (int b = 0; b <= 255; b += 3) {
@@ -239,23 +251,23 @@ static void fade(RgbColor c) {
 }
 
 [[noreturn]] static void test_rgb() {
-    printf("TEST 6: RGB LED\n");
+    printf("test 6: rgb\n");
     struct Named { const char *name; RgbColor c; };
     const Named colors[] = {
-        {"RED", rgb::RED},       {"GREEN", rgb::GREEN},   {"BLUE", rgb::BLUE},
-        {"WHITE", rgb::WHITE},   {"YELLOW", rgb::YELLOW}, {"CYAN", rgb::CYAN},
-        {"MAGENTA", rgb::MAGENTA},
+        {"red", rgb::RED},       {"green", rgb::GREEN},   {"blue", rgb::BLUE},
+        {"white", rgb::WHITE},   {"yellow", rgb::YELLOW}, {"cyan", rgb::CYAN},
+        {"magenta", rgb::MAGENTA},
     };
     while (true) {
         for (const Named &n : colors) {
-            printf("colour: %s\n", n.name);
+            printf("%s\n", n.name);
             led.set(n.c);
             sleep_ms(1000);
         }
         led.off();
         sleep_ms(500);
 
-        printf("brightness fade: green, blue, white\n");
+        printf("fades\n");
         fade(rgb::GREEN);
         fade(rgb::BLUE);
         fade(rgb::WHITE);
@@ -264,23 +276,19 @@ static void fade(RgbColor c) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Test 7: Buzzer
-// ---------------------------------------------------------------------------
 [[noreturn]] static void test_buzzer() {
-    printf("TEST 7: Buzzer (%s)\n", BUZZER_IS_ACTIVE ? "active" : "passive");
+    printf("test 7: buzzer (%s)\n", BUZZER_IS_ACTIVE ? "active" : "passive");
     while (true) {
-        printf("single beep (200 ms)\n");
+        printf("one beep\n");
         buzzer.beep_blocking(1, 200, 0);
         sleep_ms(1000);
 
-        printf("error pattern, blocking (3 x 100 ms)\n");
+        printf("error pattern\n");
         buzzer.beep_blocking(BUZZER_ERROR_BEEPS, BUZZER_ERROR_ON_MS, BUZZER_ERROR_OFF_MS);
         sleep_ms(1000);
 
-        // Non-blocking: the LED keeps fading while the buzzer beeps in the
-        // background, which shows the main loop is not blocked.
-        printf("error pattern, NON-blocking while the LED fades\n");
+        // led keeps fading while it beeps -> shows beep() doesn't block
+        printf("error pattern (non-blocking)\n");
         buzzer.error_pattern();
         led.set(rgb::RED);
         int b = 0, step = 5;
@@ -298,7 +306,7 @@ static void fade(RgbColor c) {
         sleep_ms(1000);
 
         if (!BUZZER_IS_ACTIVE) {
-            printf("tone sweep 500 -> 3000 Hz\n");
+            printf("tone sweep\n");
             for (uint32_t f = 500; f <= 3000; f += 250) {
                 buzzer.tone(f);
                 sleep_ms(150);
@@ -309,26 +317,24 @@ static void fade(RgbColor c) {
     }
 }
 
-// ---------------------------------------------------------------------------
-
 int main() {
     stdio_init_all();
-    sleep_ms(2000);  // give the USB serial port time to enumerate
+    sleep_ms(2000);   // time to open the serial monitor
 
-    // Motors first, so the outputs are driven LOW (stopped) as early as possible.
-    motors.init();
+    motors.init();    // first, so the motor pins are low asap
     led.init();
     buzzer.init();
     button.init();
     servo.init();
     limit_switch.init();
 
-    // Safety in every mode: the limit switch cuts the motors from the ISR.
-    limit_switch.set_callback([](void *) { motors.stop(); });
+    limit_switch.set_callback([](void *) { motors.emergency_stop(); });
 
-    printf("\nCSEN701 Team 25 - MS2 driver tests, TEST_MODE = %d\n", TEST_MODE);
+    printf("\nteam 25 ms2 tests, mode %d\n", TEST_MODE);
 
-#if TEST_MODE == 2
+#if TEST_MODE == 1
+    test_mic();
+#elif TEST_MODE == 2
     test_button();
 #elif TEST_MODE == 3
     test_limit_switch();
@@ -341,6 +347,6 @@ int main() {
 #elif TEST_MODE == 7
     test_buzzer();
 #else
-#error "TEST_MODE not implemented yet (available: 2-7)"
+#error "unknown TEST_MODE (1-7)"
 #endif
 }

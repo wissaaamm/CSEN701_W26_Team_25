@@ -1,44 +1,30 @@
-/**
- * @file motor_l298n.h
- * @brief 4 TT gear motors driven as two sides through an L298N dual H-bridge.
- *
- *   Channel A (ENA, IN1, IN2) -> OUT1/OUT2 -> both LEFT motors in parallel
- *   Channel B (ENB, IN3, IN4) -> OUT3/OUT4 -> both RIGHT motors in parallel
- *
- * Speed is a signed percentage, -100..100. The sign gives the direction
- * (+ = forward) and the magnitude is the PWM duty on ENA/ENB. Any non-zero
- * request is mapped onto MOTOR_MIN_DUTY_PCT..100 % so the motors never sit
- * stalled and humming. Remove the ENA/ENB jumpers on the module!
- *
- * stop() is ISR-safe, so it can be called from the limit-switch callback.
- */
 #ifndef MOTOR_L298N_H
 #define MOTOR_L298N_H
 
 #include <cstdint>
 #include "pins.h"
 
+// Left pair on channel A (ENA/IN1/IN2), right pair on channel B (ENB/IN3/IN4).
+// Speeds are -100..100, sign = direction. ENA/ENB jumpers must be removed.
 class MotorL298N {
 public:
     MotorL298N(unsigned ena = PIN_MOTOR_ENA, unsigned in1 = PIN_MOTOR_IN1, unsigned in2 = PIN_MOTOR_IN2,
                unsigned enb = PIN_MOTOR_ENB, unsigned in3 = PIN_MOTOR_IN3, unsigned in4 = PIN_MOTOR_IN4);
 
-    /// Configure the direction pins and the PWM (MOTOR_PWM_FREQ_HZ). Motors start stopped.
     void init();
 
-    /// Set both sides at once. -100..100 %, + = forward, 0 = off.
     void set(int left_pct, int right_pct);
     void set_left(int pct);
     void set_right(int pct);
 
-    /// Spec "Stop": 0 PWM on both sides (motors coast to a stop). ISR-safe.
-    void stop();
+    void stop();    // 0 pwm, safe to call from an ISR
+    void brake();   // shorts the motors, stops faster than stop()
 
-    /// Active brake: both terminals of each motor tied together at full enable.
-    /// Stops faster than stop(). Leave it with stop() or a new set().
-    void brake();
+    // stop + ignore every set() until released. used when the limit switch hits.
+    void emergency_stop();
+    void release_emergency_stop() { locked_ = false; }
+    bool is_emergency_stopped() const { return locked_; }
 
-    /// Last requested speeds (before the MIN_DUTY mapping).
     int left() const { return left_pct_; }
     int right() const { return right_pct_; }
 
@@ -54,8 +40,9 @@ private:
 
     Side left_;
     Side right_;
-    volatile int left_pct_ = 0;
-    volatile int right_pct_ = 0;
+    volatile int  left_pct_ = 0;
+    volatile int  right_pct_ = 0;
+    volatile bool locked_ = false;
 };
 
-#endif // MOTOR_L298N_H
+#endif

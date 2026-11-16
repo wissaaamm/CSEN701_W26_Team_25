@@ -1,12 +1,3 @@
-/**
- * @file button.h
- * @brief Debounced push button (internal pull-up, active LOW).
- *
- * Polled and non-blocking: every public query calls update(), which samples
- * the pin and accepts a new state only after it has been stable for
- * BUTTON_DEBOUNCE_MS. Call update() (or any query) regularly from the main
- * loop, at least every few milliseconds, so short presses are not missed.
- */
 #ifndef BUTTON_H
 #define BUTTON_H
 
@@ -14,28 +5,22 @@
 #include "config.h"
 #include "pins.h"
 
+// Polled + debounced button (pull-up, active low).
+// Call update() or any of the getters often from the main loop.
 class Button {
 public:
     explicit Button(unsigned pin = PIN_BUTTON,
                     uint32_t debounce_ms = BUTTON_DEBOUNCE_MS);
 
-    /// Configure the pin as input with pull-up and read the initial state.
     void init();
-
-    /// Sample the pin and run the debounce logic. Cheap; call often.
     void update();
 
-    /// Debounced level: true while the button is held down.
     bool is_pressed();
-
-    /// true exactly once per press (released -> pressed edge). Clears the event.
-    bool was_pressed();
-
-    /// true exactly once per release (pressed -> released edge). Clears the event.
-    bool was_released();
+    bool was_pressed();    // true once per press
+    bool was_released();   // true once per release
 
 private:
-    bool read_raw() const;  // true = physically pressed (pin LOW)
+    bool read_raw() const;
 
     unsigned pin_;
     uint64_t debounce_us_;
@@ -46,4 +31,4 @@ private:
     bool     released_event_ = false;
 };
 
-#endif // BUTTON_H
+#endif
