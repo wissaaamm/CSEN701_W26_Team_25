@@ -1,1 +1,9 @@
 [2026-11-14] ok so if you take a look at the claude.md file, one of the hardest parts of the project is the voice classifier on board. can you tell me options on how to do it? the one who should win is the easiest and would get us best results while still being able to run on the microcontroller
+
+[2026-11-16] let start working on driver code, lets first plan for it. what drivers need to be done?
+
+[2026-11-16] sure do it in  c++ and do the driver code for rgb_led and buzzer and button
+
+[2026-11-16] ok now do the limit switch and servo and 4 dc motors we will use the l298n h bridge for it.
+
+[2026-11-16] ok now you can commit but first remove all the exssive comments and make the code look more human-hand made and also we need to make the ai twist classuifer voice thing so like after commit starting think of steps on how to do it cause i wanna do it today. tell me what i gotta do but first try to first find any models on internet mayeb github that do the sae thing as we want like try to find the easiest path trhat can work on raspberry pi
