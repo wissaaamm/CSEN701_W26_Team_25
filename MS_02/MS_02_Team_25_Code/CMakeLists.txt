@@ -74,3 +74,70 @@ target_link_libraries(MS_02_Team_25_Code
 )
 
 pico_add_extra_outputs(MS_02_Team_25_Code)
+
+# ---------------------------------------------------------------------------
+# voice_car: AI twist firmware (keyword spotting + game).
+# Only built once the Edge Impulse C++ export is unzipped into EI_DIR.
+set(EI_DIR ${CMAKE_CURRENT_LIST_DIR}/third_party/edge-impulse CACHE PATH "Edge Impulse export folder")
+option(KWS_DEMO "voice_car: only show heard words on the LED (no game, no motors)" OFF)
+
+if(EXISTS ${EI_DIR}/edge-impulse-sdk)
+    add_executable(voice_car
+            app/main.cpp
+            app/game.cpp
+            ai/kws.cpp
+            drivers/rgb_led.cpp
+            drivers/buzzer.cpp
+            drivers/button.cpp
+            drivers/limit_switch.cpp
+            drivers/servo.cpp
+            drivers/motor_l298n.cpp
+            drivers/mic_max9814.cpp
+    )
+
+    # same set of sources as Edge Impulse's own Pico example
+    file(GLOB_RECURSE EI_SOURCES
+            ${EI_DIR}/edge-impulse-sdk/*.cpp
+            ${EI_DIR}/edge-impulse-sdk/*.cc
+            ${EI_DIR}/edge-impulse-sdk/*.c
+            ${EI_DIR}/tflite-model/*.cpp
+    )
+    target_sources(voice_car PRIVATE ${EI_SOURCES})
+
+    target_compile_definitions(voice_car PRIVATE
+            KWS_DEMO=$<BOOL:${KWS_DEMO}>
+            EIDSP_QUANTIZE_FILTERBANK=0
+            EI_CLASSIFIER_TFLITE_ENABLE_CMSIS_NN=0
+            ARM_MATH_LOOPUNROLL
+    )
+
+    target_include_directories(voice_car PRIVATE
+            ${CMAKE_CURRENT_LIST_DIR}/include
+            ${CMAKE_CURRENT_LIST_DIR}/drivers
+            ${CMAKE_CURRENT_LIST_DIR}/ai
+            ${CMAKE_CURRENT_LIST_DIR}/app
+            ${EI_DIR}
+            ${EI_DIR}/tflite-model
+            ${EI_DIR}/model-parameters
+    )
+
+    target_link_libraries(voice_car
+            pico_stdlib
+            pico_multicore
+            hardware_pwm
+            hardware_gpio
+            hardware_timer
+            hardware_clocks
+            hardware_irq
+            hardware_sync
+            hardware_adc
+            hardware_dma
+    )
+
+    pico_set_program_name(voice_car "voice_car")
+    pico_enable_stdio_uart(voice_car 0)
+    pico_enable_stdio_usb(voice_car 1)
+    pico_add_extra_outputs(voice_car)
+else()
+    message(STATUS "voice_car skipped: no Edge Impulse export in ${EI_DIR}")
+endif()

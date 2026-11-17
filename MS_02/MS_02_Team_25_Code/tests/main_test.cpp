@@ -6,6 +6,7 @@
 //   5 servo
 //   6 rgb led
 //   7 buzzer
+//   8 kws recorder (use with tools/record.py to collect training clips)
 #include <cstdio>
 
 #include "pico/stdlib.h"
@@ -317,6 +318,69 @@ static void fade(RgbColor c) {
     }
 }
 
+// Records REC_SAMPLES of audio into ram, then dumps it over usb serial as hex:
+//   REC <n>\n  <64 samples per line, 4 hex digits each>\n ...  END\n
+// Triggered by the button or by 'c' from the pc. 'm' toggles the motors
+// (forward) so motor noise can be recorded with the same mic.
+static constexpr uint32_t REC_SAMPLES = MIC_SAMPLE_RATE_HZ * 3 / 2;   // 1.5 s
+static constexpr uint32_t REC_BLOCKS =
+    (REC_SAMPLES + MicMax9814::BLOCK_SAMPLES - 1) / MicMax9814::BLOCK_SAMPLES;
+static int16_t rec_buf[REC_BLOCKS * MicMax9814::BLOCK_SAMPLES];
+
+static void record_clip() {
+    led.set(rgb::RED);
+    int16_t *dst = rec_buf;
+    mic.read_block(dst);   // throw away a half-old block
+    const uint32_t dropped_before = mic.blocks_dropped();
+    for (uint32_t b = 0; b < REC_BLOCKS; ++b) {
+        while (!mic.read_block(dst)) {
+            tight_loop_contents();
+        }
+        dst += MicMax9814::BLOCK_SAMPLES;
+    }
+    const uint32_t dropped = mic.blocks_dropped() - dropped_before;
+    led.set(rgb::YELLOW);
+
+    printf("REC %lu %lu\n", static_cast<unsigned long>(REC_SAMPLES),
+           static_cast<unsigned long>(dropped));
+    for (uint32_t i = 0; i < REC_SAMPLES; ++i) {
+        printf("%04x", static_cast<uint16_t>(rec_buf[i]));
+        if (i % 64 == 63) putchar('\n');
+    }
+    printf("\nEND\n");
+    led.set(rgb::GREEN);
+}
+
+[[noreturn]] static void test_recorder() {
+    printf("test 8: kws recorder\n");
+    if (!mic.init()) {
+        printf("no free dma channels for the mic\n");
+        led.set(rgb::RED);
+        while (true) tight_loop_contents();
+    }
+    mic.start();
+    led.set(rgb::GREEN);
+    bool motors_on = false;
+    static int16_t scratch[MicMax9814::BLOCK_SAMPLES];
+    while (true) {
+        mic.read_block(scratch);   // keep the driver's unread flag clear
+        const int ch = getchar_timeout_us(0);
+        if (ch == 'c' || button.was_pressed()) {
+            record_clip();
+        } else if (ch == 'm') {
+            motors_on = !motors_on;
+            if (motors_on) {
+                motors.release_emergency_stop();
+                motors.set(MOTOR_FORWARD_PCT, MOTOR_FORWARD_PCT);
+            } else {
+                motors.stop();
+            }
+            printf("motors %s\n", motors_on ? "on" : "off");
+        }
+        sleep_ms(1);
+    }
+}
+
 int main() {
     stdio_init_all();
     sleep_ms(2000);   // time to open the serial monitor
@@ -346,7 +410,9 @@ int main() {
     test_rgb();
 #elif TEST_MODE == 7
     test_buzzer();
+#elif TEST_MODE == 8
+    test_recorder();
 #else
-#error "unknown TEST_MODE (1-7)"
+#error "unknown TEST_MODE (1-8)"
 #endif
 }
