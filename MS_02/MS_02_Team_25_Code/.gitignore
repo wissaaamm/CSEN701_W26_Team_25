@@ -2,3 +2,5 @@ build
 !.vscode/*
 CLAUDE.md
 __pycache__/
+listen_test.wav
+data/_last_take.wav

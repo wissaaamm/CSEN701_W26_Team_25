@@ -32,9 +32,10 @@ def capture(port):
     port.write(b"c")
     n = None
     while n is None:
-        line = port.readline().decode(errors="ignore").strip()
-        if not line:
+        raw_line = port.readline()
+        if not raw_line:   # readline timed out (a blank line is just b"\n")
             raise TimeoutError("no answer from the pico (is TEST_MODE 8 flashed?)")
+        line = raw_line.decode(errors="ignore").strip()
         if line.startswith("REC "):
             _, n_str, dropped = line.split()
             n = int(n_str)
@@ -42,12 +43,14 @@ def capture(port):
                 print(f"  warning: {dropped} blocks dropped")
     hexdata = []
     while True:
-        line = port.readline().decode(errors="ignore").strip()
+        raw_line = port.readline()
+        if not raw_line:   # timed out mid-clip
+            raise TimeoutError("clip cut off")
+        line = raw_line.decode(errors="ignore").strip()
         if line == "END":
             break
-        if not line:
-            raise TimeoutError("clip cut off")
-        hexdata.append(line)
+        if line:           # firmware sends a blank line right before END
+            hexdata.append(line)
     raw = bytes.fromhex("".join(hexdata))
     # firmware prints each sample as a 16-bit hex word (big-endian text)
     samples = array.array("h", [int.from_bytes(raw[i:i + 2], "big", signed=True)
@@ -102,6 +105,8 @@ def main():
     ap.add_argument("--out", default="data")
     ap.add_argument("--auto", action="store_true", help="no prompts, keep every clip (for noise)")
     ap.add_argument("--motors", action="store_true", help="run the motors while recording")
+    ap.add_argument("--min-peak", type=int, default=QUIET_PEAK,
+                    help=f"peak below which a word counts as too quiet (default {QUIET_PEAK})")
     args = ap.parse_args()
 
     folder = Path(args.out) / args.label
@@ -127,7 +132,7 @@ def main():
                 problems = []
                 if peak >= CLIP_PEAK:
                     problems.append("clipped (too loud / too close)")
-                if peak < QUIET_PEAK and args.label not in ("noise",):
+                if peak < args.min_peak and args.label not in ("noise",):
                     problems.append("too quiet")
                 if edge and args.label != "noise":
                     problems.append("word touches the edge of the 1 s window (spoke too early/late?)")
