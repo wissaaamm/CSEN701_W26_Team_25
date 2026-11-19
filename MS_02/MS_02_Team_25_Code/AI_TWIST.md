@@ -19,9 +19,10 @@ This document explains the AI twist end to end: what it does, how it's built, ho
 |---|---|
 | Drivers (motors, LED, buzzer, servo, button, limit switch, mic) | Done, tested with `tests/main_test.cpp` |
 | Recorder firmware (`TEST_MODE 8`) + `tools/record.py` | Done, compiled, script logic tested |
-| Dataset in `data/` | **To do**: record with the team |
-| Model training (Edge Impulse) | **To do** |
-| Inference module `ai/` + game `app/` + `voice_car` target | Done and compiled against a stand-in for the Edge Impulse library. **Never run on hardware yet**, needs the real export |
+| Dataset in `data/` | Done: 880 clips, 3 speakers (alaa, wissam, yahia). Words over running motors **not recorded yet** (planned for MS3) |
+| Model training (Edge Impulse) | Done: model v1, 19 Nov 2026 (see 7.1). Test set 78%; no command ever confused with another command |
+| Model export in `third_party/edge-impulse/` | Done (int8, EON compiler) |
+| Inference module `ai/` + game `app/` + `voice_car` target | Done. **Builds against the real export** (LED demo and full game). **Not yet run on the car** |
 | Tuning thresholds and `T_TURN_MS` on the real car | **To do** |
 
 ---
@@ -305,6 +306,40 @@ About **25–40 clips per command per person**, ~100 `unknown`, ~150 `noise`. A 
 8. Unzip into `MS_02_Team_25_Code/third_party/edge-impulse/`, so that it contains `edge-impulse-sdk/`, `model-parameters/` and `tflite-model/` directly. **Commit it** (everyone needs it to build `voice_car`).
 9. Retraining later: re-export and **replace the whole folder**; don't mix files from two exports.
 
+### 7.1 Model v1 (19 Nov 2026), what we actually trained
+
+The model was trained through the Edge Impulse **REST API** (same steps as above, scripted), not by clicking in the browser.
+
+- **Project:** "Embedded-keyword-recognition", ID **1169060** (owner Kerdany7). The latency device is set to Raspberry Pi RP2040.
+- **Split:** every 5th clip of each label+speaker → test set (deterministic, not random): **704 training / 176 test**. Edge Impulse then holds out 20% of the training set for validation.
+- **Impulse:** time series 1000 ms @ 16 kHz, zero-pad on → **MFCC v4 with defaults** (13 coefficients, 20 ms frames, 32 filters, FFT 256) = 650 features → **Classification (Keras)** with the default audio network.
+- **Training:** 100 epochs, learning rate 0.005, spectrogram augmentation on (gaussian noise, time masking and frequency masking all "low", warping off), int8 profiling on.
+- **Export:** C++ library (`zip`), **int8**, engine **tflite-eon** (EON compiler).
+
+**Results**
+
+| | |
+|---|---|
+| Validation accuracy (float32 and int8) | 83% |
+| Test set accuracy (int8, 176 held-out clips) | 78% (137/176; Edge Impulse counts a top score below 0.6 as "uncertain" = wrong) |
+| RP2040 network time (Edge Impulse estimate) | ~8 ms per window (int8), plus MFCC time |
+| Flash / RAM of `voice_car` | 166 KB / 94 KB static |
+
+With the **firmware's own filter** (accept ≥ 0.80, `stop` ≥ 0.65), simulated on the test set:
+
+| Class | Result per single 1 s clip |
+|---|---|
+| go_car / forward / left / right / stop | accepted correctly 19, 20, 17, 20, 17 of 24 (the rest were ignored, never turned into another command) |
+| noise (room + motors) | 32/32 correctly ignored |
+| unknown | 18/24 ignored; 6 fired a command (sound-alike words such as "for", "top", "lift") |
+
+What this means:
+- **No command was ever mistaken for a different command.** That's the most important property.
+- A missed word only means saying it again. On the car each word is seen in about 3 overlapping windows, so the live hit rate should be higher than the single-clip numbers.
+- The weak spot is other words triggering commands. The fix is **more `unknown` data**, plus **words recorded over the motors** (MS3).
+
+**Compute budget (free plan):** 25 min per month. This model used about 22 min: features 1.3 min, training ~7 min, test + build + background profiling ~13 min. **The allowance resets on 19 Dec 2026.** Plan any retraining for after that, and do it in one go (upload → features → train → export). Skip optional jobs (feature explorer, extra test runs, EON Tuner).
+
 ---
 
 ## 8. Step 3: Test the model on the car (LED demo)
@@ -350,6 +385,7 @@ All in `ai/kws_config.h` unless noted.
 | No RPI-RP2 drive / no serial port appears | Charge-only USB cable, so try another. For the drive, BOOTSEL must be held while plugging in |
 | `could not open port` / port busy | Close the VS Code Serial Monitor (or any other program using the port) |
 | `blocks dropped` warning while recording | USB or host too slow, so the clip has gaps. Re-record it |
+| Build fails with `internal compiler error: Segmentation fault` on random files | See "Compiler / PC" below. Retry the build, since it keeps the files that already compiled. Use Arm's official toolchain, not Ubuntu's `gcc-arm-none-eabi` package |
 | `voice_car` link errors from the Edge Impulse SDK | Make sure the export is the **C++ library** (not Arduino), unzipped with `edge-impulse-sdk/` directly inside `third_party/edge-impulse/` |
 | Car turns too much or too little | `T_TURN_MS` in `include/config.h` |
 
@@ -372,5 +408,13 @@ All in `ai/kws_config.h` unless noted.
 - Mic preprocessing must stay identical between recording (`TEST_MODE 8`) and runtime (`voice_car`), because both use `MicMax9814`.
 - `kws_poll()` must keep being called at least every ~20 ms on core 0. Never add long `sleep_ms` or blocking calls to the main loop or `Game::tick()`.
 - The class label strings in Edge Impulse must match `cmd_from_label()` in `ai/kws.cpp`.
-- The `voice_car` build was only compile-checked against a stand-in for the Edge Impulse library. The first real build may need small CMake fixes (e.g. excluding SDK files that don't apply to the RP2040). Edge Impulse's official Pico example globs all `.c/.cc/.cpp` in `edge-impulse-sdk/` and `tflite-model/` with the defines `EIDSP_QUANTIZE_FILTERBANK=0`, `EI_CLASSIFIER_TFLITE_ENABLE_CMSIS_NN=0` and `ARM_MATH_LOOPUNROLL`, which is what our `CMakeLists.txt` does.
+- The `voice_car` CMake follows Edge Impulse's official Pico example: it globs all `.c/.cc/.cpp` in `edge-impulse-sdk/` and `tflite-model/`, with the defines `EIDSP_QUANTIZE_FILTERBANK=0`, `EI_CLASSIFIER_TFLITE_ENABLE_CMSIS_NN=0` and `ARM_MATH_LOOPUNROLL`. It builds cleanly with the real export (0 warnings in our code).
+- The Edge Impulse SDK (v1.97.x) **no longer defines a plain `ei_classifier_inferencing_categories[]`**. `kws.cpp` reads label names from `result.classification[i].label` instead; keep it that way.
+- Edge Impulse API access: the user keeps an **Admin** API key in `~/.ei_api_key` (never commit it). An "ingestion/deployment" key can only upload data and download builds; impulse setup and training need Admin. The `edgeimpulse-api` Python package documents every endpoint. Watch the 25 min/month compute budget (7.1).
+
+### Compiler / PC (found 19 Nov 2026)
+- On the PC used for training (i5-13400F), builds crash at random with `internal compiler error` with **both** Ubuntu's `gcc-arm-none-eabi` 13.2.1 and Arm GNU Toolchain 14.3. The same file crashes 5 times in 10 with an identical command, and the kernel log shows other programs (dpkg, VS Code) segfaulting too. So it's **hardware instability** (likely an unstable memory XMP profile, or BIOS/microcode), not our code.
+- Workarounds: re-run `make`, which keeps finished files; build with fewer jobs; or build on a teammate's PC.
+- Recommended toolchain for everyone: let the VS Code Raspberry Pi Pico extension install **SDK 2.3.1 + toolchain 15_2_Rel1**, which is what `CMakeLists.txt` names. Avoid Ubuntu's `gcc-arm-none-eabi` package.
+- picotool can fail to build with parallel `make -j` (a race in its `enc_bootloader` sub-build). Building it once with `make -j1 picotoolBuild` fixes that.
 - Don't run git commands without the user's permission.

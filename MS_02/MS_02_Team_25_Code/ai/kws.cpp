@@ -32,7 +32,6 @@ critical_section_t ring_lock;
 
 // core 1 only
 int16_t  window_buf[WINDOW];
-VoiceCmd label_cmd[EI_CLASSIFIER_LABEL_COUNT];
 VoiceCmd last_cmd = VoiceCmd::NONE;
 uint32_t last_cmd_ms = 0;
 
@@ -70,7 +69,7 @@ VoiceCmd filter(const ei_impulse_result_t &res, float &score_out) {
     for (size_t i = 1; i < EI_CLASSIFIER_LABEL_COUNT; ++i) {
         if (res.classification[i].value > res.classification[best].value) best = i;
     }
-    const VoiceCmd cmd = label_cmd[best];
+    const VoiceCmd cmd = cmd_from_label(res.classification[best].label);
     const float score = res.classification[best].value;
     score_out = score;
     if (cmd == VoiceCmd::NONE) return VoiceCmd::NONE;
@@ -150,9 +149,6 @@ const char *voice_cmd_name(VoiceCmd c) {
 
 bool kws_init(MicMax9814 &mic) {
     g_mic = &mic;
-    for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; ++i) {
-        label_cmd[i] = cmd_from_label(ei_classifier_inferencing_categories[i]);
-    }
     critical_section_init(&ring_lock);
     queue_init(&events, sizeof(KwsEvent), 8);
 
