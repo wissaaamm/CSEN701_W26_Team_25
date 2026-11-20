@@ -9,7 +9,7 @@ constexpr bool     RGB_LED_COMMON_ANODE = false;
 constexpr uint32_t RGB_PWM_FREQ_HZ = 5000;
 
 // Buzzer (set to false if ours turns out to be passive)
-constexpr bool     BUZZER_IS_ACTIVE = true;
+constexpr bool     BUZZER_IS_ACTIVE = false;
 constexpr uint32_t BUZZER_DEFAULT_TONE_HZ = 2000;
 constexpr uint32_t BUZZER_ERROR_BEEPS  = 3;
 constexpr uint32_t BUZZER_ERROR_ON_MS  = 100;
@@ -43,7 +43,7 @@ constexpr uint32_t MOTOR_PWM_FREQ_HZ = 1000;
 constexpr int      MOTOR_MIN_DUTY_PCT = 45;     // TT motors stall below this (calibrate)
 constexpr bool     MOTOR_LEFT_INVERT  = false;  // flip if a side runs backwards
 constexpr bool     MOTOR_RIGHT_INVERT = false;
-constexpr int      MOTOR_FORWARD_PCT   = 70;
+constexpr int      MOTOR_FORWARD_PCT   = 55;     // lower = quieter motors = better voice recognition
 constexpr int      MOTOR_TURN_FAST_PCT = 100;
 constexpr int      MOTOR_TURN_SLOW_PCT = 30;
 constexpr uint32_t T_TURN_MS = 600;             // 90 deg turn time, calibrate on the floor

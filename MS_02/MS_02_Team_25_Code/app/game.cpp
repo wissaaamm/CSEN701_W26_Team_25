@@ -77,8 +77,10 @@ void Game::on_voice(VoiceCmd cmd) {
             if (cmd == VoiceCmd::STOP) {
                 motors_.stop();
                 if (state_ != State::IDLE) enter(State::IDLE);
-            } else if (state_ == State::TURNING) {
-                // finish the turn first, only stop can interrupt it
+            } else if (state_ != State::IDLE) {
+                // while the motors run only "stop" counts: motor noise makes the
+                // other words unreliable. say "stop" first, then turn.
+                printf("game: ignored %s while moving\n", voice_cmd_name(cmd));
             } else if (cmd == VoiceCmd::FORWARD) {
                 motors_.set(MOTOR_FORWARD_PCT, MOTOR_FORWARD_PCT);
                 if (state_ != State::FORWARD) enter(State::FORWARD);

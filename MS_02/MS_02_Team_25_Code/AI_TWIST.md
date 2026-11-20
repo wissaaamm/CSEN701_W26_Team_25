@@ -39,6 +39,7 @@ This document explains the AI twist end to end: what it does, how it's built, ho
 
 Additions of ours (not in the spec):
 - LED **yellow** while waiting for "Go Car".
+- While the car is moving (forward or turning), **only "Stop" is accepted**. Motor noise makes the other words unreliable, so the player says "Stop" and then the next command (20 Nov 2026).
 - Pressing the button while playing, or after winning, **resets** to inert.
 
 ---

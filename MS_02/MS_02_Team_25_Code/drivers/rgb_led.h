@@ -16,7 +16,7 @@ constexpr RgbColor RED     {255,   0,   0};
 constexpr RgbColor GREEN   {  0, 255,   0};
 constexpr RgbColor BLUE    {  0,   0, 255};
 constexpr RgbColor WHITE   {255, 255, 255};
-constexpr RgbColor YELLOW  {255, 255,   0};
+constexpr RgbColor YELLOW  {255,  90,   0};  // less green: green die is brighter
 constexpr RgbColor CYAN    {  0, 255, 255};
 constexpr RgbColor MAGENTA {255,   0, 255};
 }
