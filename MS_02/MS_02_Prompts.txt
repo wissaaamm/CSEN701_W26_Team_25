@@ -7,3 +7,17 @@
 [2026-11-16] ok now do the limit switch and servo and 4 dc motors we will use the l298n h bridge for it.
 
 [2026-11-16] ok now you can commit but first remove all the exssive comments and make the code look more human-hand made and also we need to make the ai twist classuifer voice thing so like after commit starting think of steps on how to do it cause i wanna do it today. tell me what i gotta do but first try to first find any models on internet mayeb github that do the sae thing as we want like try to find the easiest path trhat can work on raspberry pi
+
+[2026-11-20] i wanna tes the motors, how do i connect the 4 motors to the h bridge? like the right motors to which termional of the 2 whole blue things and same for left yk?
+
+[2026-11-20] can make it so that for left tyres, red wire fgoes into out 2 and out 1 goes to out 1 or is that wrong?
+
+[2026-11-20] i mean, it doesy matter right? cause then the forward woukld just be in the opposite direction?
+
+[2026-11-20] ok so the setup will be, i connect the batter red to the hbridge, i put the batter black to the group of breadboard and then the groud from bread board to the h bridge ground and the 5 v from  breadboard to the red vcc of bread board and then borad board red to vysy
+
+[2026-11-20] ok now i wanna add the limit switc, tell me how to add it?
+
+[2026-11-20] ok now i wanna test the mic and ai capabilties that is that when i click the button it listen for go car and then led turns whatever i dont remember and then key woard spotting, tell me how to connect the mic and how to test it out?
+
+[2026-11-20] ok how do i connect the buzzer and sevro?
