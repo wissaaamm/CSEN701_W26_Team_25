@@ -110,7 +110,9 @@ It's the simplest path to a real on-device model: one tool handles data upload, 
   1. Take the class with the highest score (argmax).
   2. `unknown` and `noise` → no command.
   3. The score must be ≥ `KWS_THRESH` (0.80), or ≥ `KWS_THRESH_STOP` (0.65) for `stop`. Stop has a lower bar because a missed "stop" (crash) is worse than an extra one.
-  4. **Refractory time**: the same command seen again within `KWS_REFRACTORY_MS` (1000 ms) of the last sighting is ignored. Each repeat sighting restarts that 1 s, so one long utterance counts once.
+  4. **Consecutive windows**: `forward`, `left` and `right` must pass steps 1–3 in `KWS_CONFIRM_WINDOWS` windows in a row (currently **1 = off**: model v1 rarely passes twice in a row, so 2 blocked real commands; retry 2 after retraining). A real word stays in several overlapping windows, while a random syllable in normal talking usually wins only one. `stop` and `go_car` need one window (go_car is only listened for in the 5 s after the button press).
+  5. **While the car moves** (`FORWARD`/`TURNING`, set by the game through `kws_set_moving()`), only `stop` is checked: it's accepted when its score is ≥ `KWS_THRESH_STOP_MOVING` (0.40, calibrate), **even if `noise` scores higher**, because motor noise pushes the `noise` score up.
+  6. **Refractory time**: the same command seen again within `KWS_REFRACTORY_MS` (1000 ms) of the last sighting is ignored. Each repeat sighting restarts that 1 s, so one long utterance counts once.
 
 ### 4.7 Dual-core design
 

@@ -31,6 +31,7 @@ void Game::begin() {
 void Game::enter(State s) {
     printf("game: %s -> %s\n", game_state_name(state_), game_state_name(s));
     state_ = s;
+    kws_set_moving(s == State::FORWARD || s == State::TURNING);
 }
 
 void Game::reset() {

@@ -3,7 +3,8 @@
 
 Needs the recorder firmware (TEST_MODE 8) on the Pico.
 
-  python tools/collect.py --speakers jana omar wissam
+  python tools/collect.py            (asks your name, then shows the full plan)
+  python tools/collect.py --speakers omar wissam
 
 Phases (each one is skipped automatically once it is complete, so you can
 quit with q at any time and run the same command again to continue):
@@ -12,8 +13,8 @@ quit with q at any time and run the same command again to continue):
   3. speech        every speaker: go_car / forward / left / right / stop / unknown,
                    shuffled, with a style hint per take (louder, faster, farther...)
   4. motors        car lifted + battery on: motor noise, then every speaker says
-                   the commands over the running motors (the car must hear "stop"
-                   while it drives)
+                   the commands (mostly "stop") and other words over the running
+                   motors (the car must hear "stop" while it drives)
   5. chat noise    people talk in the background (no command words)
 
 Files go to data/<label>/<label>.<speaker>.<NNNN>.wav (Edge Impulse reads the
@@ -51,6 +52,10 @@ STYLES = [
     "a bit louder", "softer", "faster", "slower",
     "lean back (~1 m away)", "closer (~20 cm)", "casual, like talking to a friend",
 ]
+
+# takes per speaker over the running motors. "stop" is the word that must work
+# while driving; unknown words teach it not to stop on random talk.
+MOTOR_TAKES = {"stop": 80, "go_car": 10, "forward": 10, "left": 10, "right": 10, "unknown": 20}
 
 MIN_SNR = 4.0          # loudest 10 ms of a word must be >= 4x the noise floor (12 dB)
 SECONDS_PER_TAKE = 4.5  # rough, for the time estimate
@@ -192,16 +197,72 @@ class Session:
             i += 1
 
 
-def build_plan(out, speaker, per_word, n_unknown):
+def build_plan(out, speaker, counts):
+    """counts: label -> takes wanted for this speaker name. Returns the missing
+    takes as (label, text), shuffled."""
     plan = []
-    for label in COMMANDS:
-        plan += [(label, SAY[label])] * max(per_word - existing(out, label, speaker), 0)
-    words = UNKNOWN_WORDS[:]
-    random.shuffle(words)
-    todo = max(n_unknown - existing(out, "unknown", speaker), 0)
-    plan += [("unknown", words[k % len(words)].upper() + "  (unknown word)") for k in range(todo)]
+    for label, want in counts.items():
+        todo = max(want - existing(out, label, speaker), 0)
+        if label == "unknown":
+            words = UNKNOWN_WORDS[:]
+            random.shuffle(words)
+            plan += [("unknown", words[k % len(words)].upper() + "  (unknown word)") for k in range(todo)]
+        else:
+            plan += [(label, SAY[label])] * todo
     random.shuffle(plan)   # mix the words so every take isn't the same
     return plan
+
+
+def count_labels(plan):
+    counts = {}
+    for label, _ in plan:
+        counts[label] = counts.get(label, 0) + 1
+    return ", ".join(f"{k} {v}" for k, v in counts.items())
+
+
+def print_overview(speakers, quiet_plans, motor_plans, noise_todo):
+    """Show everything still to record, so you know what's coming and how long."""
+    print("\n" + "=" * 64)
+    print(" RECORDING PLAN (only what is still missing)")
+    print("=" * 64)
+    total_s = 0.0
+    step = 1
+    if noise_todo["room"]:
+        t = noise_todo["room"] * 2.5
+        total_s += t
+        print(f"\n {step}. quiet room noise, nobody talks   ({noise_todo['room']} clips, ~{t / 60:.0f} min, automatic)")
+        step += 1
+    for spk in speakers:
+        plan = quiet_plans[spk]
+        if plan:
+            t = len(plan) * SECONDS_PER_TAKE
+            total_s += t
+            print(f"\n {step}. {spk}: quiet room, car OFF   ({len(plan)} takes, ~{t / 60:.0f} min)")
+            print("    " + count_labels(plan))
+            step += 1
+    n_motor_noise = noise_todo["motors"]
+    n_motor_speech = sum(len(p) for p in motor_plans.values())
+    if n_motor_noise or n_motor_speech:
+        t = n_motor_noise * 2.5 + n_motor_speech * SECONDS_PER_TAKE
+        total_s += t
+        print(f"\n {step}. car LIFTED, battery ON, motors running   (~{t / 60:.0f} min)")
+        if n_motor_noise:
+            print(f"    motor noise {n_motor_noise} (automatic, stay quiet)")
+        for spk, plan in motor_plans.items():
+            if plan:
+                print(f"    {spk}: " + count_labels(plan))
+        step += 1
+    if noise_todo["chat"]:
+        t = noise_todo["chat"] * 2.5
+        total_s += t
+        print(f"\n {step}. background talk, car OFF   ({noise_todo['chat']} clips, ~{t / 60:.0f} min, automatic)")
+        print("    talk non-stop / play a podcast or video, NO command words")
+    if total_s == 0:
+        print("\n Nothing left to record. All done!")
+    else:
+        print(f"\n Total: ~{total_s / 60:.0f} min. Quit any time with q; run the same")
+        print(" command again later and it continues where you stopped.")
+    print("=" * 64)
 
 
 def main():
@@ -210,23 +271,31 @@ def main():
     ap.add_argument("--port", help="COM port (default: finds the Pico)")
     ap.add_argument("--out", default="data")
     ap.add_argument("--per-word", type=int, default=40, help="takes per command per speaker (quiet room)")
-    ap.add_argument("--unknown", type=int, default=40, help="unknown-word takes per speaker")
-    ap.add_argument("--motor-speech", type=int, default=10,
-                    help="takes per command per speaker over running motors (0 = skip)")
-    ap.add_argument("--motor-words", nargs="+", default=COMMANDS, choices=COMMANDS,
-                    help="which commands to record over the motors (e.g. --motor-words stop)")
+    ap.add_argument("--unknown", type=int, default=40, help="unknown-word takes per speaker (quiet room)")
+    ap.add_argument("--no-motor-speech", action="store_true", help="skip talking over the motors")
     ap.add_argument("--room-noise", type=int, default=80)
     ap.add_argument("--motor-noise", type=int, default=80)
-    ap.add_argument("--chat-noise", type=int, default=40)
+    ap.add_argument("--chat-noise", type=int, default=80)
     args = ap.parse_args()
 
     speakers = args.speakers
     if not speakers:
-        speakers = input("Speaker names, separated by spaces (e.g. jana omar wissam): ").split()
-    speakers = [s.lower().replace(".", "_") for s in speakers]
+        speakers = input("Your name (one word, e.g. omar). Several people: separate with spaces: ").split()
+    speakers = [s.lower().replace(".", "_").replace("-", "_") for s in speakers]
     if not speakers:
         sys.exit("need at least one speaker")
     out = Path(args.out)
+
+    quiet_counts = {label: args.per_word for label in COMMANDS}
+    quiet_counts["unknown"] = args.unknown
+    quiet_plans = {spk: build_plan(out, spk, quiet_counts) for spk in speakers}
+    motor_plans = {}
+    if not args.no_motor_speech:
+        motor_plans = {spk: build_plan(out, f"{spk}-motors", MOTOR_TAKES) for spk in speakers}
+    noise_todo = {name: max(want - existing(out, "noise", name), 0)
+                  for name, want in (("room", args.room_noise), ("motors", args.motor_noise),
+                                     ("chat", args.chat_noise))}
+    print_overview(speakers, quiet_plans, motor_plans, noise_todo)
 
     port_name = args.port or find_port()
     try:
@@ -237,6 +306,7 @@ def main():
         sess = Session(port, out)
         print(f"Pico on {port_name}. Speakers: {', '.join(speakers)}")
         try:
+            ask("Press Enter to start (q = quit): ")
             # 1 + 2: quiet room
             sess.measure_noise("quiet room")
             sess.auto_noise("room", args.room_noise,
@@ -244,23 +314,13 @@ def main():
 
             # 3: clean speech, one speaker after the other
             for spk in speakers:
-                sess.speech(spk, "", build_plan(out, spk, args.per_word, args.unknown))
+                sess.speech(spk, "", quiet_plans[spk])
 
             # 4: motors
-            motor_plans = {}
-            if args.motor_speech > 0:
-                for spk in speakers:
-                    plan = []
-                    for label in args.motor_words:
-                        have = existing(out, label, f"{spk}-motors")
-                        plan += [(label, SAY[label])] * max(args.motor_speech - have, 0)
-                    random.shuffle(plan)
-                    motor_plans[spk] = plan
-            need_motors = (existing(out, "noise", "motors") < args.motor_noise
-                           or any(motor_plans.values()))
-            if need_motors:
+            if noise_todo["motors"] or any(motor_plans.values()):
                 print("\n=== MOTORS ===")
                 print("LIFT THE CAR so the wheels can't touch anything, and switch the battery ON.")
+                print("Speak the way you will while playing: a firm voice, a bit louder than normal.")
                 ask("Press Enter when the car is lifted and the battery is on: ")
                 sess.set_motors(True)
                 sess.measure_noise("motors running, nobody talks")
@@ -268,13 +328,15 @@ def main():
                 for spk in speakers:
                     sess.speech(spk, "motors", motor_plans.get(spk, []))
                 sess.set_motors(False)
+                print("Motors off. You can switch the battery off and put the car down.")
 
             # 5: background chat
             sess.auto_noise("chat", args.chat_noise,
-                            "People talk in the background, 1-2 m from the car, normal "
-                            "conversation. Do NOT say any of the command words.")
-            print("\nAll done! Upload data/ to Edge Impulse (Data acquisition -> Upload, "
-                  "'Infer label from filename').")
+                            "Talk non-stop (English and Arabic, near and far) and/or play a "
+                            "podcast or video 1-2 m from the car. Do NOT say go, car, forward, "
+                            "left, right or stop.")
+            print("\nAll done! Commit data/ (git add data/ ; git commit ; git push). "
+                  "Training comes next.")
         except (QuitSession, KeyboardInterrupt):
             print("\nStopped. Run the same command again to continue where you left off.")
         finally:

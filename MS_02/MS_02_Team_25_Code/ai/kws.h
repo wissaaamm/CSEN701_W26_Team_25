@@ -25,5 +25,6 @@ bool kws_init(MicMax9814 &mic);   // starts the mic and launches core 1
 void kws_poll();                  // call often (at least every ~20 ms) on core 0
 bool kws_get(KwsEvent &out);      // next accepted command, false if none
 void kws_flush();                 // drop commands nobody has read yet
+void kws_set_moving(bool moving);  // core 0: car is driving -> listen mainly for "stop"
 
 #endif

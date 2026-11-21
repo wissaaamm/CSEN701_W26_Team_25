@@ -30,10 +30,15 @@ uint32_t           ring_pos = 0;
 volatile uint32_t  samples_total = 0;
 critical_section_t ring_lock;
 
+// set by core 0 (game), read by core 1
+volatile bool moving = false;
+
 // core 1 only
 int16_t  window_buf[WINDOW];
 VoiceCmd last_cmd = VoiceCmd::NONE;
 uint32_t last_cmd_ms = 0;
+VoiceCmd streak_cmd = VoiceCmd::NONE;   // command that passed the threshold in the last windows
+uint32_t streak = 0;                    // how many windows in a row
 
 queue_t events;
 
@@ -63,19 +68,54 @@ void snapshot_window() {
     critical_section_exit(&ring_lock);
 }
 
-// thresholds + refractory time. returns NONE if nothing should be acted on.
-VoiceCmd filter(const ei_impulse_result_t &res, float &score_out) {
+// command this window votes for, or NONE. moving: only "stop", at its own
+// threshold even when "noise" scores higher (motor noise drowns the word).
+VoiceCmd candidate(const ei_impulse_result_t &res, float &score_out) {
+    if (moving) {
+        for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; ++i) {
+            if (cmd_from_label(res.classification[i].label) == VoiceCmd::STOP) {
+                score_out = res.classification[i].value;
+                return score_out >= KWS_THRESH_STOP_MOVING ? VoiceCmd::STOP : VoiceCmd::NONE;
+            }
+        }
+        return VoiceCmd::NONE;
+    }
+
     size_t best = 0;
     for (size_t i = 1; i < EI_CLASSIFIER_LABEL_COUNT; ++i) {
         if (res.classification[i].value > res.classification[best].value) best = i;
     }
     const VoiceCmd cmd = cmd_from_label(res.classification[best].label);
-    const float score = res.classification[best].value;
-    score_out = score;
-    if (cmd == VoiceCmd::NONE) return VoiceCmd::NONE;
+    score_out = res.classification[best].value;
+    if (cmd == VoiceCmd::NONE) return VoiceCmd::NONE;   // unknown, noise
 
     const float need = (cmd == VoiceCmd::STOP) ? KWS_THRESH_STOP : KWS_THRESH;
-    if (score < need) return VoiceCmd::NONE;
+    return score_out >= need ? cmd : VoiceCmd::NONE;
+}
+
+// thresholds + consecutive windows + refractory time.
+// returns NONE if nothing should be acted on.
+VoiceCmd filter(const ei_impulse_result_t &res, float &score_out) {
+    const VoiceCmd cmd = candidate(res, score_out);
+    if (cmd == VoiceCmd::NONE) {
+        streak_cmd = VoiceCmd::NONE;
+        streak = 0;
+        return VoiceCmd::NONE;
+    }
+
+    // a real word stays in several overlapping windows, a random syllable
+    // in normal talking usually wins only one
+    if (cmd == streak_cmd) {
+        ++streak;
+    } else {
+        streak_cmd = cmd;
+        streak = 1;
+    }
+    // "stop" must never be delayed, and "go car" is only listened for in the
+    // 5 s after the button press, so neither needs the extra window
+    const bool single = (cmd == VoiceCmd::STOP || cmd == VoiceCmd::GO_CAR);
+    const uint32_t need = single ? 1 : KWS_CONFIRM_WINDOWS;
+    if (streak < need) return VoiceCmd::NONE;
 
     // overlapping windows hear the same word several times, accept it once
     const uint32_t now = to_ms_since_boot(get_absolute_time());
@@ -177,6 +217,10 @@ void kws_poll() {
     }
     samples_total = samples_total + BLOCK;
     critical_section_exit(&ring_lock);
+}
+
+void kws_set_moving(bool m) {
+    moving = m;
 }
 
 bool kws_get(KwsEvent &out) {
