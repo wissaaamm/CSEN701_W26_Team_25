@@ -1,7 +1,7 @@
 
-# Edge Impulse library for Embedded-keyword-recognition
+# Edge Impulse library for voice-car-v2
 
-This is a C++ library that lets you run the impulse for "Embedded-keyword-recognition" (https://studio.edgeimpulse.com/studio/1169060) on any device. It consists of the Edge Impulse inferencing SDK - with implementations of both processing and learning blocks - and your model. You will need to include this library in your project to run your impulse locally.
+This is a C++ library that lets you run the impulse for "voice-car-v2" (https://studio.edgeimpulse.com/studio/1170108) on any device. It consists of the Edge Impulse inferencing SDK - with implementations of both processing and learning blocks - and your model. You will need to include this library in your project to run your impulse locally.
 
 ## Getting Started
 

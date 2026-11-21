@@ -21,3 +21,41 @@
 [2026-11-20] ok now i wanna test the mic and ai capabilties that is that when i click the button it listen for go car and then led turns whatever i dont remember and then key woard spotting, tell me how to connect the mic and how to test it out?
 
 [2026-11-20] ok how do i connect the buzzer and sevro?
+
+[2026-11-21] OK when i tested the ai twist, when the car is in forward it pretty much nevber detects stop or very rarely. i tried making the motors slower and the capacitor across motor and still yet. i was thinking we need to re train the model. also when i speak normal like conversating or talking it pikes up random wiords as words. so i think we need to fix that. maybe we need extra data lmk so that we can record it rn
+
+[2026-11-21] why do we need to record?
+
+[2026-11-21] wait so we donjt have to do a full retrain just train it on the new data?
+
+[2026-11-21] ok sure do the firm ware changes and help me record new data (i will be the only one recording for this project) and then walk me through the process of making a new project for training and training and shit
+
+[2026-11-21] how do i test voice_car.=uf2
+
+[2026-11-21] the go car isnt working for some reason
+
+[2026-11-21] now the forward, left and right dont work
+
+[2026-11-21] no these changes dont really work i think we gotta train a new model with extra dataset
+
+[2026-11-21] give me a way more detailed guide please
+
+[2026-11-21] claude you are over complicating this. all i want is to retrain a new model with extra data so that it can always run correctly and detect with good timings. i will be the only one record. i wanna run a script or something that when i run it tells me all the data i should record in the right quantity and and write situations. after we record all data then we can worry about the training of new model
+
+[2026-11-21] ok i finished the data collection. would u say this is enough or should we get more? like i kow more p[eople is prob best but for now is that ok?
+
+[2026-11-21] yes bump stop to 80 should i also record like 10 more lefts and right and go car and forward cause i am in my room now?
+
+[2026-11-21] would they hurt if i add 20 of each in my room now?
+
+[2026-11-21] ok done recording before we train, would say this is enough recording?
+
+[2026-11-21] ok pushed, walk me through the training
+
+[2026-11-21] 1. 7 labels 2. 80/20 3. nope
+
+[2026-11-21] (screenshot of Edge Impulse training results: accuracy, confusion matrix, on-device performance)
+
+[2026-11-21] (screenshot of Edge Impulse model testing results) this is fro step 11 and it existsits in "C:\Users\mohel\Downloads\voice-car-v2-cpp-mcu-v1-impulse-#1.zip"
+
+[2026-11-21] can u get me a list of prompt in this chat with today next to them?
