@@ -39,6 +39,7 @@ void Game::reset() {
     motors_.release_emergency_stop();
     limit_.clear();
     buzzer_.cancel();
+    servo_.set_angle(SERVO_REST_ANGLE);   // back to closed after a win
     led_.off();
     kws_flush();
     enter(State::INERT);
@@ -62,13 +63,13 @@ void Game::on_voice(VoiceCmd cmd) {
             break;   // not listening
 
         case State::LISTEN:
+            // only "go car" counts. other words are ignored; if "go car" is not
+            // heard before the deadline, tick() gives the 3 error beeps.
             if (cmd == VoiceCmd::GO_CAR) {
                 led_.set(rgb::GREEN);
                 enter(State::IDLE);
             } else {
-                buzzer_.error_pattern();   // wrong word
-                led_.off();
-                enter(State::INERT);
+                printf("game: ignored %s while waiting for go car\n", voice_cmd_name(cmd));
             }
             break;
 
@@ -111,7 +112,7 @@ void Game::tick() {
         if (state_ == State::IDLE || state_ == State::FORWARD || state_ == State::TURNING) {
             motors_.stop();
             led_.set(rgb::BLUE);
-            servo_.release_reward();   // 90 deg for 2 s, returns by itself
+            servo_.set_angle(SERVO_RELEASE_ANGLE);   // 90 deg and stays there (button reset brings it back)
             enter(State::WON);
         } else if (state_ != State::WON) {
             motors_.release_emergency_stop();   // pressed while not driving, ignore

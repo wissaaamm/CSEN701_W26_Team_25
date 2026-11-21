@@ -8,11 +8,11 @@
 constexpr bool     RGB_LED_COMMON_ANODE = false;
 constexpr uint32_t RGB_PWM_FREQ_HZ = 5000;
 
-// Buzzer (set to false if ours turns out to be passive)
-constexpr bool     BUZZER_IS_ACTIVE = false;
+// Buzzer: ours is active (beeps on its own from DC, 2-pin, + on GP22)
+constexpr bool     BUZZER_IS_ACTIVE = true;
 constexpr uint32_t BUZZER_DEFAULT_TONE_HZ = 2000;
 constexpr uint32_t BUZZER_ERROR_BEEPS  = 3;
-constexpr uint32_t BUZZER_ERROR_ON_MS  = 100;
+constexpr uint32_t BUZZER_ERROR_ON_MS  = 300;
 constexpr uint32_t BUZZER_ERROR_OFF_MS = 100;
 
 // Button

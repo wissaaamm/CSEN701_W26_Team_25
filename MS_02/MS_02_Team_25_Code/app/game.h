@@ -1,7 +1,7 @@
 // Voice car game logic (core 0). Never blocks: call tick() from the main loop.
 //
 //  INERT --button--> LISTEN --"go car"--> IDLE <--> FORWARD
-//    ^                  |  wrong word / 5 s: 3 beeps    |  left/right -> TURNING -> IDLE
+//    ^                  |  no "go car" in 5 s: 3 beeps  |  left/right -> TURNING -> IDLE
 //    |                  v                               |  stop (any time) -> IDLE
 //    +---------------- INERT                            +-- limit switch -> WON (blue + servo)
 //  button while running or in WON -> reset to INERT
