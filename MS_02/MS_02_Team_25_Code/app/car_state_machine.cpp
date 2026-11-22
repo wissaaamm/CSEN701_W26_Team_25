@@ -110,7 +110,7 @@ void CarStateMachine::tick() {
         if (state_ == State::IDLE || state_ == State::FORWARD || state_ == State::TURNING) {
             motors_.stop();
             led_.set(rgb::BLUE);
-            servo_.set_angle(SERVO_RELEASE_ANGLE);
+            servo_.release_reward();
             enter(State::WON);
         } else if (state_ != State::WON) {
             motors_.release_emergency_stop();   // not driving, ignore
