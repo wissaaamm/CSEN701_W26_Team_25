@@ -1,4 +1,4 @@
-#include "game.h"
+#include "car_state_machine.h"
 
 #include <cstdio>
 
@@ -7,46 +7,46 @@
 #include "config.h"
 #include "kws_config.h"
 
-const char *game_state_name(Game::State s) {
+const char *game_state_name(CarStateMachine::State s) {
     switch (s) {
-        case Game::State::INERT:   return "INERT";
-        case Game::State::LISTEN:  return "LISTEN";
-        case Game::State::IDLE:    return "IDLE";
-        case Game::State::FORWARD: return "FORWARD";
-        case Game::State::TURNING: return "TURNING";
-        case Game::State::WON:     return "WON";
+        case CarStateMachine::State::INERT:   return "INERT";
+        case CarStateMachine::State::LISTEN:  return "LISTEN";
+        case CarStateMachine::State::IDLE:    return "IDLE";
+        case CarStateMachine::State::FORWARD: return "FORWARD";
+        case CarStateMachine::State::TURNING: return "TURNING";
+        case CarStateMachine::State::WON:     return "WON";
     }
     return "?";
 }
 
-Game::Game(MotorL298N &motors, RgbLed &led, Buzzer &buzzer, Servo &servo,
-           Button &button, LimitSwitch &limit)
+CarStateMachine::CarStateMachine(MotorL298N &motors, RgbLed &led, Buzzer &buzzer,
+                                 Servo &servo, Button &button, LimitSwitch &limit)
     : motors_(motors), led_(led), buzzer_(buzzer), servo_(servo),
       button_(button), limit_(limit) {}
 
-void Game::begin() {
+void CarStateMachine::begin() {
     reset();
 }
 
-void Game::enter(State s) {
+void CarStateMachine::enter(State s) {
     printf("game: %s -> %s\n", game_state_name(state_), game_state_name(s));
     state_ = s;
     kws_set_moving(s == State::FORWARD || s == State::TURNING);
 }
 
-void Game::reset() {
+void CarStateMachine::reset() {
     motors_.stop();
     motors_.release_emergency_stop();
     limit_.clear();
     buzzer_.cancel();
-    servo_.set_angle(SERVO_REST_ANGLE);   // back to closed after a win
+    servo_.set_angle(SERVO_REST_ANGLE);
     led_.off();
     kws_flush();
     enter(State::INERT);
 }
 
-void Game::start_turn(VoiceCmd dir) {
-    // outside wheels fast, inside wheels slow
+void CarStateMachine::start_turn(VoiceCmd dir) {
+    // inside wheels slow, outside fast
     if (dir == VoiceCmd::LEFT) {
         motors_.set(MOTOR_TURN_SLOW_PCT, MOTOR_TURN_FAST_PCT);
     } else {
@@ -56,15 +56,14 @@ void Game::start_turn(VoiceCmd dir) {
     enter(State::TURNING);
 }
 
-void Game::on_voice(VoiceCmd cmd) {
+void CarStateMachine::on_voice(VoiceCmd cmd) {
     switch (state_) {
         case State::INERT:
         case State::WON:
-            break;   // not listening
+            break;
 
         case State::LISTEN:
-            // only "go car" counts. other words are ignored; if "go car" is not
-            // heard before the deadline, tick() gives the 3 error beeps.
+            // only go car counts here, timeout is in tick()
             if (cmd == VoiceCmd::GO_CAR) {
                 led_.set(rgb::GREEN);
                 enter(State::IDLE);
@@ -80,8 +79,7 @@ void Game::on_voice(VoiceCmd cmd) {
                 motors_.stop();
                 if (state_ != State::IDLE) enter(State::IDLE);
             } else if (state_ != State::IDLE) {
-                // while the motors run only "stop" counts: motor noise makes the
-                // other words unreliable. say "stop" first, then turn.
+                // only stop works while moving
                 printf("game: ignored %s while moving\n", voice_cmd_name(cmd));
             } else if (cmd == VoiceCmd::FORWARD) {
                 motors_.set(MOTOR_FORWARD_PCT, MOTOR_FORWARD_PCT);
@@ -93,11 +91,11 @@ void Game::on_voice(VoiceCmd cmd) {
     }
 }
 
-void Game::tick() {
-    // button: start listening, or reset from any other state
+void CarStateMachine::tick() {
+    // button starts listening, or resets
     if (button_.was_pressed()) {
         if (state_ == State::INERT) {
-            kws_flush();   // ignore anything heard before the press
+            kws_flush();
             led_.set(rgb::YELLOW);
             deadline_ = make_timeout_time_ms(GAME_ACTIVATION_TIMEOUT_MS);
             enter(State::LISTEN);
@@ -106,16 +104,16 @@ void Game::tick() {
         }
     }
 
-    // limit switch: the isr already cut the motors (emergency_stop)
+    // limit switch (motors already stopped in the interrupt)
     if (limit_.triggered()) {
         limit_.clear();
         if (state_ == State::IDLE || state_ == State::FORWARD || state_ == State::TURNING) {
             motors_.stop();
             led_.set(rgb::BLUE);
-            servo_.set_angle(SERVO_RELEASE_ANGLE);   // 90 deg and stays there (button reset brings it back)
+            servo_.set_angle(SERVO_RELEASE_ANGLE);
             enter(State::WON);
         } else if (state_ != State::WON) {
-            motors_.release_emergency_stop();   // pressed while not driving, ignore
+            motors_.release_emergency_stop();   // not driving, ignore
         }
     }
 

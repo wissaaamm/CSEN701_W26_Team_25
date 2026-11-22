@@ -84,7 +84,7 @@ option(KWS_DEMO "voice_car: only show heard words on the LED (no game, no motors
 if(EXISTS ${EI_DIR}/edge-impulse-sdk)
     add_executable(voice_car
             app/main.cpp
-            app/game.cpp
+            app/car_state_machine.cpp
             ai/kws.cpp
             drivers/rgb_led.cpp
             drivers/buzzer.cpp

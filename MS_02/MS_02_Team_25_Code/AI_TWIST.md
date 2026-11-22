@@ -158,7 +158,7 @@ MS_02_Team_25_Code/
 │   ├── kws.h / kws.cpp       ring buffer, core 1 inference, filter, command queue
 │   └── kws_config.h          thresholds, stride, refractory, debug, "go car" timeout
 ├── app/
-│   ├── game.h / game.cpp     game state machine
+│   ├── car_state_machine.h / .cpp   game state machine
 │   └── main.cpp              voice_car firmware (game, or LED demo with KWS_DEMO)
 └── third_party/edge-impulse/ Edge Impulse C++ export (added after training, committed)
 ```
@@ -176,7 +176,7 @@ void kws_flush();                 // drop unread commands
 const char *voice_cmd_name(VoiceCmd c);
 ```
 
-### 5.2 Game state machine (`app/game.cpp`)
+### 5.2 Game state machine (`app/car_state_machine.cpp`)
 
 | State | LED | Event → action |
 |---|---|---|
@@ -409,7 +409,7 @@ All in `ai/kws_config.h` unless noted.
 - Don't rewrite the drivers. Extend them only if really needed, and keep their APIs.
 - Keep it **simple**: the team explicitly doesn't want an over-engineered solution. Prefer small, direct changes.
 - Mic preprocessing must stay identical between recording (`TEST_MODE 8`) and runtime (`voice_car`), because both use `MicMax9814`.
-- `kws_poll()` must keep being called at least every ~20 ms on core 0. Never add long `sleep_ms` or blocking calls to the main loop or `Game::tick()`.
+- `kws_poll()` must keep being called at least every ~20 ms on core 0. Never add long `sleep_ms` or blocking calls to the main loop or `CarStateMachine::tick()`.
 - The class label strings in Edge Impulse must match `cmd_from_label()` in `ai/kws.cpp`.
 - The `voice_car` CMake follows Edge Impulse's official Pico example: it globs all `.c/.cc/.cpp` in `edge-impulse-sdk/` and `tflite-model/`, with the defines `EIDSP_QUANTIZE_FILTERBANK=0`, `EI_CLASSIFIER_TFLITE_ENABLE_CMSIS_NN=0` and `ARM_MATH_LOOPUNROLL`. It builds cleanly with the real export (0 warnings in our code).
 - The Edge Impulse SDK (v1.97.x) **no longer defines a plain `ei_classifier_inferencing_categories[]`**. `kws.cpp` reads label names from `result.classification[i].label` instead; keep it that way.

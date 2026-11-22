@@ -1,15 +1,13 @@
-// Voice car firmware (AI twist). Needs the Edge Impulse export in third_party/edge-impulse.
-//
-// KWS_DEMO=1 (cmake -DKWS_DEMO=ON): no game, no motors. Every accepted word
-// flashes its colour on the RGB LED for 1 s. Good for testing the model.
-// KWS_DEMO=0: the full game (see app/game.h).
+// voice car main
+// KWS_DEMO=1: only flashes the led for each word heard (for testing the model)
+// KWS_DEMO=0: full game
 #include <cstdio>
 
 #include "pico/stdlib.h"
 
 #include "button.h"
 #include "buzzer.h"
-#include "game.h"
+#include "car_state_machine.h"
 #include "kws.h"
 #include "limit_switch.h"
 #include "mic_max9814.h"
@@ -65,7 +63,7 @@ int main() {
     stdio_init_all();
     sleep_ms(2000);   // time to open the serial monitor
 
-    motors.init();    // first, so the motor pins are low asap
+    motors.init();    // first so motors don't move on boot
     led.init();
     buzzer.init();
     button.init();
@@ -83,11 +81,11 @@ int main() {
 #if KWS_DEMO
     run_demo();
 #else
-    Game game(motors, led, buzzer, servo, button, limit_switch);
-    game.begin();
+    CarStateMachine state_machine(motors, led, buzzer, servo, button, limit_switch);
+    state_machine.begin();
     while (true) {
-        kws_poll();   // must run at least every ~30 ms or mic blocks get dropped
-        game.tick();
+        kws_poll();   // keep this fast or we lose mic samples
+        state_machine.tick();
         sleep_ms(1);
     }
 #endif
