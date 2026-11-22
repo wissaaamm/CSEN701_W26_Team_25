@@ -24,25 +24,24 @@ constexpr uint32_t BLOCK  = MicMax9814::BLOCK_SAMPLES;
 
 MicMax9814 *g_mic = nullptr;
 
-// ring buffer: written by core 0, copied out by core 1 under the lock
+// core 0 writes, core 1 reads
 int16_t            ring[WINDOW];
 uint32_t           ring_pos = 0;
 volatile uint32_t  samples_total = 0;
 critical_section_t ring_lock;
 
-// set by core 0 (game), read by core 1
 volatile bool moving = false;
 
-// core 1 only
+// used by core 1 only
 int16_t  window_buf[WINDOW];
 VoiceCmd last_cmd = VoiceCmd::NONE;
 uint32_t last_cmd_ms = 0;
-VoiceCmd streak_cmd = VoiceCmd::NONE;   // command that passed the threshold in the last windows
-uint32_t streak = 0;                    // how many windows in a row
+VoiceCmd streak_cmd = VoiceCmd::NONE;
+uint32_t streak = 0;
 
 queue_t events;
 
-// inference needs much more stack than the default 2 KB for core 1
+// default 2 KB stack is too small for the model
 uint32_t core1_stack[16 * 1024 / sizeof(uint32_t)];
 
 VoiceCmd cmd_from_label(const char *label) {
@@ -51,7 +50,7 @@ VoiceCmd cmd_from_label(const char *label) {
     if (std::strcmp(label, "left") == 0)    return VoiceCmd::LEFT;
     if (std::strcmp(label, "right") == 0)   return VoiceCmd::RIGHT;
     if (std::strcmp(label, "stop") == 0)    return VoiceCmd::STOP;
-    return VoiceCmd::NONE;   // unknown, noise
+    return VoiceCmd::NONE;
 }
 
 int get_window_data(size_t offset, size_t length, float *out) {
@@ -59,7 +58,7 @@ int get_window_data(size_t offset, size_t length, float *out) {
     return 0;
 }
 
-// copy the newest 1 s out of the ring, oldest sample first
+// copy last 1 s of audio in order
 void snapshot_window() {
     critical_section_enter_blocking(&ring_lock);
     const uint32_t tail = WINDOW - ring_pos;
@@ -68,8 +67,8 @@ void snapshot_window() {
     critical_section_exit(&ring_lock);
 }
 
-// command this window votes for, or NONE. moving: only "stop", at its own
-// threshold even when "noise" scores higher (motor noise drowns the word).
+// best command in this window if it passes the threshold
+// while moving we only check the stop score
 VoiceCmd candidate(const ei_impulse_result_t &res, float &score_out) {
     if (moving) {
         for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; ++i) {
@@ -87,14 +86,13 @@ VoiceCmd candidate(const ei_impulse_result_t &res, float &score_out) {
     }
     const VoiceCmd cmd = cmd_from_label(res.classification[best].label);
     score_out = res.classification[best].value;
-    if (cmd == VoiceCmd::NONE) return VoiceCmd::NONE;   // unknown, noise
+    if (cmd == VoiceCmd::NONE) return VoiceCmd::NONE;
 
     const float need = (cmd == VoiceCmd::STOP) ? KWS_THRESH_STOP : KWS_THRESH;
     return score_out >= need ? cmd : VoiceCmd::NONE;
 }
 
-// thresholds + consecutive windows + refractory time.
-// returns NONE if nothing should be acted on.
+// returns the command to act on, or NONE
 VoiceCmd filter(const ei_impulse_result_t &res, float &score_out) {
     const VoiceCmd cmd = candidate(res, score_out);
     if (cmd == VoiceCmd::NONE) {
@@ -103,21 +101,19 @@ VoiceCmd filter(const ei_impulse_result_t &res, float &score_out) {
         return VoiceCmd::NONE;
     }
 
-    // a real word stays in several overlapping windows, a random syllable
-    // in normal talking usually wins only one
+    // count how many windows in a row
     if (cmd == streak_cmd) {
         ++streak;
     } else {
         streak_cmd = cmd;
         streak = 1;
     }
-    // "stop" must never be delayed, and "go car" is only listened for in the
-    // 5 s after the button press, so neither needs the extra window
+    // stop and go car don't wait for a second window
     const bool single = (cmd == VoiceCmd::STOP || cmd == VoiceCmd::GO_CAR);
     const uint32_t need = single ? 1 : KWS_CONFIRM_WINDOWS;
     if (streak < need) return VoiceCmd::NONE;
 
-    // overlapping windows hear the same word several times, accept it once
+    // same word heard again in the next windows, only count it once
     const uint32_t now = to_ms_since_boot(get_absolute_time());
     if (cmd == last_cmd && now - last_cmd_ms < KWS_REFRACTORY_MS) {
         last_cmd_ms = now;
@@ -140,7 +136,7 @@ void print_scores(const ei_impulse_result_t &res) {
 [[noreturn]] void core1_main() {
     uint32_t done_at = 0;
     while (true) {
-        // wait for a full first window, then for STRIDE new samples
+        // wait until enough new samples
         const uint32_t total = samples_total;
         if (total < WINDOW || total - done_at < STRIDE) {
             sleep_ms(2);

@@ -1,9 +1,5 @@
-// On-device keyword spotting (the AI twist).
-//
-// Core 0 owns the mic: kws_poll() moves new mic blocks into a 1 s ring buffer.
-// Core 1 runs the Edge Impulse model on the latest 1 s every KWS_STRIDE_MS,
-// filters the scores and posts accepted commands to a queue that core 0 reads
-// with kws_get(). Inference never blocks the game loop.
+// core 0 reads the mic into a 1 s ring buffer (kws_poll)
+// core 1 runs the edge impulse model on it and puts commands in a queue (kws_get)
 #ifndef KWS_H
 #define KWS_H
 
@@ -21,10 +17,10 @@ struct KwsEvent {
 
 const char *voice_cmd_name(VoiceCmd c);
 
-bool kws_init(MicMax9814 &mic);   // starts the mic and launches core 1
-void kws_poll();                  // call often (at least every ~20 ms) on core 0
-bool kws_get(KwsEvent &out);      // next accepted command, false if none
-void kws_flush();                 // drop commands nobody has read yet
-void kws_set_moving(bool moving);  // core 0: car is driving -> listen mainly for "stop"
+bool kws_init(MicMax9814 &mic);    // starts mic + core 1
+void kws_poll();                   // call every loop on core 0
+bool kws_get(KwsEvent &out);       // false if no new command
+void kws_flush();                  // clear old commands
+void kws_set_moving(bool moving);  // while moving we only listen for stop
 
 #endif
