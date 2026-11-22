@@ -5,10 +5,8 @@
 #include "config.h"
 #include "pins.h"
 
-// MAX9814 on ADC0. The ADC free-runs at 16 kHz and two chained DMA channels
-// fill two buffers (ping-pong). When a block is done the DMA irq removes the
-// dc bias and turns it into int16 samples.
-// Call init() and read_block() from the same core. Only one instance.
+// MAX9814 mic on ADC0, 16 kHz
+// adc -> dma into 2 buffers (ping-pong), irq removes the dc offset
 class MicMax9814 {
 public:
     static constexpr uint32_t BLOCK_SAMPLES = MIC_BLOCK_SAMPLES;
@@ -19,12 +17,12 @@ public:
     void start();
     void stop();
 
-    // copies the newest block into dst, false if nothing new since last call
+    // false if no new block
     bool read_block(int16_t *dst);
 
     uint32_t level_rms() const;
     uint16_t level_peak() const { return last_peak_; }
-    uint16_t dc_offset() const { return static_cast<uint16_t>(dc_q8_ >> 8); }   // raw adc counts
+    uint16_t dc_offset() const { return static_cast<uint16_t>(dc_q8_ >> 8); }
 
     uint32_t blocks_captured() const { return blocks_captured_; }
     uint32_t blocks_dropped() const { return blocks_dropped_; }
@@ -47,7 +45,7 @@ private:
     volatile uint16_t last_peak_ = 0;
     volatile uint32_t blocks_captured_ = 0;
     volatile uint32_t blocks_dropped_ = 0;
-    volatile int32_t  dc_q8_ = 0;     // fixed point, 8 fractional bits
+    volatile int32_t  dc_q8_ = 0;     // dc offset * 256
     bool              dc_valid_ = false;
 };
 

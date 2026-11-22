@@ -156,8 +156,7 @@ connect the long leg to **3V3(OUT)** and set `RGB_LED_COMMON_ANODE = true` in `c
 - Use a buzzer **module** (it has its own transistor). A bare buzzer can draw ~30 mA,
   which is more than a GPIO pin can safely supply. If you only have a bare buzzer,
   drive it through an NPN transistor (e.g. 2N2222 + 1 kΩ base resistor).
-- Active buzzer (beeps when given DC): `BUZZER_IS_ACTIVE = true`.
-  Passive buzzer (silent on DC): set it to `false`.
+- It must be an **active** buzzer (beeps when given DC). The driver just switches GP22 on/off.
 
 ### 3.6 Start push button (6×6 mm)
 

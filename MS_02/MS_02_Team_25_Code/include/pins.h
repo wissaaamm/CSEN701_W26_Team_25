@@ -4,12 +4,12 @@
 #define PINS_H
 
 // L298N
-constexpr unsigned PIN_MOTOR_ENA = 2;   // pwm 1A
-constexpr unsigned PIN_MOTOR_ENB = 3;   // pwm 1B
-constexpr unsigned PIN_MOTOR_IN1 = 4;
-constexpr unsigned PIN_MOTOR_IN2 = 5;
-constexpr unsigned PIN_MOTOR_IN3 = 6;
-constexpr unsigned PIN_MOTOR_IN4 = 7;
+constexpr unsigned PIN_MOTOR_ENA = 3;   // pwm 1A
+constexpr unsigned PIN_MOTOR_ENB = 2;   // pwm 1B
+constexpr unsigned PIN_MOTOR_IN1 = 6;
+constexpr unsigned PIN_MOTOR_IN2 = 7;
+constexpr unsigned PIN_MOTOR_IN3 = 4;
+constexpr unsigned PIN_MOTOR_IN4 = 5;
 
 // optional LCD (i2c0)
 constexpr unsigned PIN_LCD_SDA = 8;
@@ -24,7 +24,7 @@ constexpr unsigned PIN_BUTTON       = 14;
 constexpr unsigned PIN_LIMIT_SWITCH = 15;
 
 constexpr unsigned PIN_SERVO  = 16;     // pwm 0A
-constexpr unsigned PIN_BUZZER = 22;     // pwm 3A (only used if passive)
+constexpr unsigned PIN_BUZZER = 22;     // active buzzer, digital
 
 // MAX9814
 constexpr unsigned PIN_MIC_ADC     = 26;

@@ -10,7 +10,7 @@ void Button::init() {
     gpio_init(pin_);
     gpio_set_dir(pin_, GPIO_IN);
     gpio_pull_up(pin_);
-    busy_wait_us(50);   // let the pull-up settle
+    busy_wait_us(50);
 
     raw_last_ = read_raw();
     stable_ = raw_last_;

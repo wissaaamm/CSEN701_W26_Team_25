@@ -23,7 +23,6 @@ void LimitSwitch::init() {
     press_count_ = 0;
     last_edge_us_ = time_us_64();
 
-    // raw handler so other pins can still use their own gpio irqs
     gpio_acknowledge_irq(pin_, EDGE_MASK);
     gpio_add_raw_irq_handler(pin_, &LimitSwitch::irq_handler);
     gpio_set_irq_enabled(pin_, EDGE_MASK, true);
@@ -41,8 +40,7 @@ bool LimitSwitch::is_pressed() const {
     return !gpio_get(pin_);
 }
 
-// A falling edge only counts if the line was quiet for debounce_us_ before it.
-// That way the first touch is accepted instantly and bounce/release chatter is ignored.
+// debounce: ignore edges that come too soon after the last one
 void LimitSwitch::irq_handler() {
     LimitSwitch *self = instance_;
     if (self == nullptr) {

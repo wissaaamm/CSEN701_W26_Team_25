@@ -5,22 +5,22 @@
 #include "pico/time.h"
 #include "pins.h"
 
-// SG90 on 50 Hz pwm. Counter runs at 1 MHz so the level is the pulse in us.
+// SG90 servo, 50 Hz pwm (1 tick = 1 us)
 class Servo {
 public:
     explicit Servo(unsigned pin = PIN_SERVO);
 
     void init();                     // goes to SERVO_REST_ANGLE
     void set_angle(float deg);       // 0..180
-    void set_pulse_us(uint32_t us);  // for calibrating the end points
-    void disable();                  // no pulses, servo goes limp
+    void set_pulse_us(uint32_t us);  // for calibration
+    void disable();                  // servo goes limp
 
     float    angle() const { return angle_; }
     uint32_t pulse_us() const { return pulse_us_; }
 
-    // reward: go to 90, wait 2 s, come back
+    // go to 90, wait 2 s, go back
     void release_reward_blocking();
-    bool release_reward();           // same thing but uses a timer
+    bool release_reward();           // same but non-blocking
     bool is_busy() const { return busy_; }
 
 private:

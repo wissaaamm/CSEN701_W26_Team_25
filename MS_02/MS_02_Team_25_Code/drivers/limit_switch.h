@@ -5,9 +5,8 @@
 #include "config.h"
 #include "pins.h"
 
-// Win switch on a gpio interrupt so it reacts right away.
-// The optional callback runs inside the ISR, keep it tiny (e.g. stop motors).
-// Only one instance is supported.
+// win switch on a gpio interrupt
+// callback runs in the isr so keep it short (we just stop the motors)
 class LimitSwitch {
 public:
     using Callback = void (*)(void *ctx);

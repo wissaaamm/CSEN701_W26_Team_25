@@ -5,7 +5,7 @@
 #include "hardware/gpio.h"
 #include "hardware/pwm.h"
 
-// wrap 254 -> level 255 is above wrap so the pin stays fully on
+// wrap 254 so 255 = fully on
 static constexpr uint16_t RGB_PWM_WRAP = 254;
 
 RgbLed::RgbLed(unsigned pin_r, unsigned pin_g, unsigned pin_b)

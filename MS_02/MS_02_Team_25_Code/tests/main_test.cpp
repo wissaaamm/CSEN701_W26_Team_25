@@ -278,7 +278,7 @@ static void fade(RgbColor c) {
 }
 
 [[noreturn]] static void test_buzzer() {
-    printf("test 7: buzzer (%s)\n", BUZZER_IS_ACTIVE ? "active" : "passive");
+    printf("test 7: buzzer\n");
     while (true) {
         printf("one beep\n");
         buzzer.beep_blocking(1, 200, 0);
@@ -305,16 +305,6 @@ static void fade(RgbColor c) {
         led.off();
         led.set_brightness(255);
         sleep_ms(1000);
-
-        if (!BUZZER_IS_ACTIVE) {
-            printf("tone sweep\n");
-            for (uint32_t f = 500; f <= 3000; f += 250) {
-                buzzer.tone(f);
-                sleep_ms(150);
-            }
-            buzzer.off();
-            sleep_ms(1000);
-        }
     }
 }
 

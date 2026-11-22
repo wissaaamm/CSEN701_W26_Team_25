@@ -44,7 +44,6 @@ bool MicMax9814::init() {
                            PICO_SHARED_IRQ_HANDLER_DEFAULT_ORDER_PRIORITY);
     irq_set_enabled(DMA_IRQ_0, true);
 
-    // waits for adc data until start()
     dma_channel_start(static_cast<unsigned>(dma_ch_[0]));
     return true;
 }
@@ -66,8 +65,7 @@ void MicMax9814::dma_irq_handler() {
         const unsigned ch = static_cast<unsigned>(self->dma_ch_[i]);
         if (dma_channel_get_irq0_status(ch)) {
             dma_channel_acknowledge_irq0(ch);
-            // other channel is already running. reset our write address for
-            // next time (transfer count reloads on its own)
+            // reset write address for next time
             dma_channel_set_write_addr(ch, self->raw_[i], false);
             self->on_block_complete(i);
         }
@@ -78,7 +76,7 @@ void MicMax9814::on_block_complete(int idx) {
     const uint16_t *raw = raw_[idx];
     int16_t *pcm = pcm_[idx];
 
-    // start the dc estimate at the first block's mean so it doesn't need to settle
+    // start dc offset at the first block's average
     if (!dc_valid_) {
         uint32_t sum = 0;
         for (uint32_t n = 0; n < BLOCK_SAMPLES; ++n) {
@@ -116,7 +114,7 @@ void MicMax9814::on_block_complete(int idx) {
 }
 
 bool MicMax9814::read_block(int16_t *dst) {
-    // irqs off during the copy so the block isn't overwritten halfway (dma keeps going)
+    // irqs off while copying
     const uint32_t irq = save_and_disable_interrupts();
     if (!unread_) {
         restore_interrupts(irq);

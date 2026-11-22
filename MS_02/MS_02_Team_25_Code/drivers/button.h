@@ -5,8 +5,7 @@
 #include "config.h"
 #include "pins.h"
 
-// Polled + debounced button (pull-up, active low).
-// Call update() or any of the getters often from the main loop.
+// debounced button, pull-up, active low. call often from the loop
 class Button {
 public:
     explicit Button(unsigned pin = PIN_BUTTON,

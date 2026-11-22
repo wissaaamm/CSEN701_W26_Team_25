@@ -7,7 +7,7 @@
 #include "hardware/gpio.h"
 #include "hardware/pwm.h"
 
-// level = duty% * 10, and 1000 (> wrap) means fully on
+// 1 kHz, level 0..1000
 static constexpr uint16_t MOTOR_PWM_WRAP = 999;
 
 MotorL298N::MotorL298N(unsigned ena, unsigned in1, unsigned in2,
@@ -38,7 +38,7 @@ void MotorL298N::init() {
     stop();
 }
 
-// any non-zero speed gets mapped to MIN_DUTY..100% so the motors don't just hum
+// map 1..100% to MIN_DUTY..100% (motors stall below MIN_DUTY)
 uint16_t MotorL298N::pct_to_level(int magnitude_pct) {
     if (magnitude_pct <= 0) {
         return 0;
@@ -72,7 +72,7 @@ void MotorL298N::drive(const Side &s, int pct) {
     }
     pwm_set_gpio_level(s.en, pct_to_level(magnitude));
 
-    // the limit switch ISR might have fired in the middle of this, undo if so
+    // limit switch may have hit during this
     if (locked_) {
         pwm_set_gpio_level(s.en, 0);
     }
@@ -107,7 +107,7 @@ void MotorL298N::stop() {
 }
 
 void MotorL298N::emergency_stop() {
-    locked_ = true;   // has to be set before stop(), see drive()
+    locked_ = true;   // set before stop()
     stop();
 }
 

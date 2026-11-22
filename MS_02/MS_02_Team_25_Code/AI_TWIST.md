@@ -55,7 +55,7 @@ Additions of ours (not in the spec):
 | Button | GP14 (pull-up, active low) |
 | Limit switch | GP15 (GPIO interrupt) |
 | Servo | SG90 on GP16 |
-| Buzzer | GP22 (active buzzer, `BUZZER_IS_ACTIVE = true`) |
+| Buzzer | GP22 (active buzzer) |
 
 All pins are in `include/pins.h` and all tunable values in `include/config.h`. Wiring details are in `WIRING.md`.
 

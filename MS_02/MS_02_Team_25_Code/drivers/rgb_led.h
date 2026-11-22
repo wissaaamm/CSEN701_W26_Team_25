@@ -16,7 +16,7 @@ constexpr RgbColor RED     {255,   0,   0};
 constexpr RgbColor GREEN   {  0, 255,   0};
 constexpr RgbColor BLUE    {  0,   0, 255};
 constexpr RgbColor WHITE   {255, 255, 255};
-constexpr RgbColor YELLOW  {255,  90,   0};  // less green: green die is brighter
+constexpr RgbColor YELLOW  {255,  90,   0};
 constexpr RgbColor CYAN    {  0, 255, 255};
 constexpr RgbColor MAGENTA {255,   0, 255};
 }
@@ -33,7 +33,7 @@ public:
     void set(RgbColor c);
     void off();
 
-    // scales all channels, 0..255
+    // 0..255
     void set_brightness(uint8_t level);
 
     uint8_t  brightness() const { return brightness_; }
