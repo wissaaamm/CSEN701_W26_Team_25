@@ -39,11 +39,11 @@ constexpr uint32_t SERVO_RELEASE_HOLD_MS = 2000;
 // Motors
 constexpr uint32_t MOTOR_PWM_FREQ_HZ = 1000;
 constexpr int      MOTOR_MIN_DUTY_PCT = 45;     // TT motors stall below this (calibrate)
-constexpr bool     MOTOR_LEFT_INVERT  = false;  // flip if a side runs backwards
+constexpr bool     MOTOR_LEFT_INVERT  = false;
 constexpr bool     MOTOR_RIGHT_INVERT = false;
 constexpr int      MOTOR_FORWARD_PCT   = 55;     // lower = quieter motors = better voice recognition
 constexpr int      MOTOR_TURN_FAST_PCT = 100;
 constexpr int      MOTOR_TURN_SLOW_PCT = 0;
-constexpr uint32_t T_TURN_MS = 900;             // 90 deg turn time, calibrate on the floor
+constexpr uint32_t T_TURN_MS = 900;             // 90 deg turn time
 
 #endif
