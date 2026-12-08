@@ -17,3 +17,23 @@
 [2026-12-08] ok please first delete the remains from old model and the driver and featrue of the mic module that i used to have on the car bc i removed it
 
 [2026-12-08] can you rename the laptop folder to something thgats better named
+
+[2026-12-08] ok now start phase 1
+
+[2026-12-08] ok i might be wrong but should also the tasks isnide game_task be but in rtos? i think maybe not cause they are not parrarell but idk
+
+[2026-12-08] ok tell me how to test phase 1 and why is it that we dropped phase 2?
+
+[2026-12-08] (pasted serial output) net: wifi "TEAM25-CAR" up, laptop -> 192.168.4.1:4210
+
+[2026-12-08] ---- Sent utf8 encoded message: "STATS" ---- JUST GOT THIS
+
+[2026-12-08] (pasted STATS output from the car: tasks, cores, free stack, cpu, heap)
+
+[2026-12-08] (pasted STATS output before and after flashing the new firmware)
+
+[2026-12-08] when i try to do part d this happens [  84.16s] heard "go car" -> go_car 1.00 [  84.46s]   >>> GO_CAR (100%) [confirmed] seq 387 [  85.07s]   NO ACK for 'CMD go_car 100 387' after 5 tries  i was connected to its hotspot but it said no internet
+
+[2026-12-08] serial mointor didnt print anything in step 2
+
+[2026-12-08] ok flashed it, here's the serial output: ---- Closed serial port COM3 due to disconnection from the machine ---- ---- Opened the serial port COM3 ---- net: wifi "TEAM25-CAR" up, laptop -> 192.168.4.1:4210

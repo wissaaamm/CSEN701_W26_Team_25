@@ -5,6 +5,7 @@
 #include "pico/stdlib.h"
 
 #include "config.h"
+#include "log.h"
 
 const char *game_state_name(CarStateMachine::State s) {
     switch (s) {
@@ -28,7 +29,7 @@ void CarStateMachine::begin() {
 }
 
 void CarStateMachine::enter(State s) {
-    printf("game: %s -> %s\n", game_state_name(state_), game_state_name(s));
+    log_printf("game: %s -> %s\n", game_state_name(state_), game_state_name(s));
     state_ = s;
 }
 
@@ -55,7 +56,7 @@ void CarStateMachine::start_turn(VoiceCmd dir) {
 
 void CarStateMachine::on_voice(const VoiceEvent &ev) {
     const VoiceCmd cmd = ev.cmd;
-    printf("game: heard %s (%u%%)\n", voice_cmd_name(cmd), ev.score_pct);
+    log_printf("game: heard %s (%u%%)\n", voice_cmd_name(cmd), ev.score_pct);
     switch (state_) {
         case State::INERT:
         case State::WON:
@@ -67,7 +68,7 @@ void CarStateMachine::on_voice(const VoiceEvent &ev) {
                 led_.set(rgb::GREEN);
                 enter(State::IDLE);
             } else {
-                printf("game: ignored %s while waiting for go car\n", voice_cmd_name(cmd));
+                log_printf("game: ignored %s while waiting for go car\n", voice_cmd_name(cmd));
             }
             break;
 
@@ -79,7 +80,7 @@ void CarStateMachine::on_voice(const VoiceEvent &ev) {
                 if (state_ != State::IDLE) enter(State::IDLE);
             } else if (state_ != State::IDLE) {
                 // only stop works while moving
-                printf("game: ignored %s while moving\n", voice_cmd_name(cmd));
+                log_printf("game: ignored %s while moving\n", voice_cmd_name(cmd));
             } else if (cmd == VoiceCmd::FORWARD) {
                 motors_.set(MOTOR_FORWARD_PCT, MOTOR_FORWARD_PCT);
                 if (state_ != State::FORWARD) enter(State::FORWARD);
@@ -117,7 +118,7 @@ void CarStateMachine::tick() {
 
     // timers
     if (state_ == State::LISTEN && time_reached(deadline_)) {
-        printf("game: no \"go car\" in time\n");
+        log_printf("game: no \"go car\" in time\n");
         buzzer_.error_pattern();
         led_.off();
         enter(State::INERT);

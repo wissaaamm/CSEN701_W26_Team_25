@@ -33,6 +33,10 @@ project(MS_03_Team_25_Code C CXX ASM)
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
+# FreeRTOS kernel (Raspberry Pi fork, trimmed copy in third_party so the code builds anywhere)
+set(FREERTOS_KERNEL_PATH ${CMAKE_CURRENT_LIST_DIR}/third_party/FreeRTOS-Kernel)
+include(FreeRTOS_Kernel_import.cmake)
+
 # test to build, see top of tests/main_test.cpp
 set(TEST_MODE 6 CACHE STRING "driver test mode to build")
 
@@ -73,29 +77,38 @@ target_link_libraries(MS_03_Team_25_Code
 pico_add_extra_outputs(MS_03_Team_25_Code)
 
 # ---------------------------------------------------------------------------
-# voice_car: the game firmware. Voice commands come from the laptop
-# (voice_recognition/voice_bridge.py); for now over USB serial, later wifi + FreeRTOS.
+# voice_car: the game firmware. FreeRTOS SMP; voice commands arrive from the
+# laptop (voice_recognition/voice_bridge.py) over the Pico W's own wifi (UDP),
+# or typed over USB serial.
 add_executable(voice_car
         app/main.cpp
         app/car_state_machine.cpp
         app/voice_cmd.cpp
-        app/serial_cmd.cpp
+        app/net_task.cpp
+        app/console.cpp
+        app/log.cpp
+        app/rtos_objects.cpp
         drivers/rgb_led.cpp
         drivers/buzzer.cpp
         drivers/button.cpp
         drivers/limit_switch.cpp
         drivers/servo.cpp
         drivers/motor_l298n.cpp
+        third_party/dhcpserver/dhcpserver.c
 )
 
+# include/ holds FreeRTOSConfig.h and lwipopts.h
 target_include_directories(voice_car PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}/include
         ${CMAKE_CURRENT_LIST_DIR}/drivers
         ${CMAKE_CURRENT_LIST_DIR}/app
+        ${CMAKE_CURRENT_LIST_DIR}/third_party/dhcpserver
 )
 
 target_link_libraries(voice_car
         pico_stdlib
+        pico_cyw43_arch_lwip_sys_freertos   # wifi + lwIP running as FreeRTOS tasks
+        FreeRTOS-Kernel-Heap4               # FreeRTOS SMP + heap_4
         hardware_pwm
         hardware_gpio
         hardware_timer

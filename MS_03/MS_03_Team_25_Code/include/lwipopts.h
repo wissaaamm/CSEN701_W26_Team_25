@@ -1,0 +1,56 @@
+// lwIP settings: lwIP runs as FreeRTOS tasks (NO_SYS 0) so net_task can use
+// blocking sockets. Based on pico-examples/pico_w/wifi/lwipopts_examples_common.h
+// and the FreeRTOS ("sys") additions of pico-examples/pico_w/wifi/freertos.
+#ifndef LWIPOPTS_H
+#define LWIPOPTS_H
+
+#define NO_SYS                      0
+#define LWIP_SOCKET                 1
+#define LWIP_NETCONN                1
+#define LWIP_SO_RCVTIMEO            1      // recvfrom() timeout in net_task
+#define LWIP_TIMEVAL_PRIVATE        0      // use newlib's struct timeval
+
+#define MEM_LIBC_MALLOC             0      // must be 0 with the non-polling cyw43 arch
+#define MEM_ALIGNMENT               4
+#define MEM_SIZE                    4000
+#define MEMP_NUM_TCP_SEG            32
+#define MEMP_NUM_ARP_QUEUE          10
+#define PBUF_POOL_SIZE              24
+
+#define LWIP_ARP                    1
+#define LWIP_ETHERNET               1
+#define LWIP_ICMP                   1      // lets the laptop ping 192.168.4.1
+#define LWIP_RAW                    1
+#define LWIP_IPV4                   1
+#define LWIP_UDP                    1
+#define LWIP_TCP                    1
+#define TCP_MSS                     1460
+#define TCP_WND                     (8 * TCP_MSS)
+#define TCP_SND_BUF                 (8 * TCP_MSS)
+#define TCP_SND_QUEUELEN            ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
+#define LWIP_DHCP                   0      // we are the access point; dhcpserver hands out addresses
+#define LWIP_DNS                    0
+#define LWIP_NETIF_STATUS_CALLBACK  1
+#define LWIP_NETIF_LINK_CALLBACK    1
+#define LWIP_NETIF_HOSTNAME         1
+#define LWIP_NETIF_TX_SINGLE_PBUF   1
+#define LWIP_CHKSUM_ALGORITHM       3
+
+#define MEM_STATS                   0
+#define SYS_STATS                   0
+#define MEMP_STATS                  0
+#define LINK_STATS                  0
+#define LWIP_STATS                  0
+
+// lwIP threads and mailboxes (FreeRTOS)
+// lwIP thread stack sizes are in BYTES: the FreeRTOS port divides by 4
+// (sys_arch.c, LWIP_FREERTOS_THREAD_STACKSIZE_IS_STACKWORDS = 0)
+#define TCPIP_THREAD_STACKSIZE      2048   // = 512 words; STATS showed ~49 words used at idle
+#define TCPIP_THREAD_PRIO           6      // above net_task (5): packets are processed before the reader runs
+#define TCPIP_MBOX_SIZE             8
+#define DEFAULT_THREAD_STACKSIZE    1024   // bytes, see above
+#define DEFAULT_RAW_RECVMBOX_SIZE   8
+#define DEFAULT_UDP_RECVMBOX_SIZE   8
+#define LWIP_TCPIP_CORE_LOCKING_INPUT 1
+
+#endif

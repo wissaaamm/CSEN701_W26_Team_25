@@ -190,6 +190,8 @@ class CarLink:
         self.last_pong = 0.0
         self.link_up = False
         self.send_errors = 0
+        self.started = time.monotonic()
+        self.hinted = False
         self.running = True
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
@@ -263,6 +265,9 @@ class CarLink:
                     self._raw_send(item[0])
 
             up = now - self.last_pong < self.LINK_TIMEOUT_S
+            if not up and not self.hinted and now - self.started > 3.0:
+                self.hinted = True
+                log("no answer from the car yet: is it on, and is this laptop on the TEAM25-CAR wifi?")
             if up != self.link_up:
                 self.link_up = up
                 log("LINK UP" if up else "LINK DOWN (is the laptop on the TEAM25-CAR wifi?)")

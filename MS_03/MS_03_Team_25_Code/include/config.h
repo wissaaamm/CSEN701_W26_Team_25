@@ -40,4 +40,28 @@ constexpr uint32_t T_TURN_MS = 900;             // 90 deg turn time
 // Game
 constexpr uint32_t GAME_ACTIVATION_TIMEOUT_MS = 5000;   // time to say "go car" after the button
 
+// WiFi access point + UDP link to the laptop (protocol: docs/LAPTOP_AI.md)
+#define WIFI_AP_SSID      "TEAM25-CAR"
+#define WIFI_AP_PASSWORD  "voicecar25"                  // WPA2, at least 8 chars
+constexpr uint16_t NET_UDP_PORT          = 4210;
+constexpr uint32_t NET_RX_TIMEOUT_MS     = 50;          // recvfrom() wakes up at least this often
+constexpr uint32_t NET_LINK_TIMEOUT_MS   = 1000;        // no packet for this long = link lost (laptop pings every 200 ms)
+constexpr uint32_t NET_STATUS_PERIOD_MS  = 500;
+constexpr bool     LINK_LOSS_STOPS_CAR   = true;        // stop if the link drops while moving (team to confirm)
+
+// RTOS tasks: priority (higher = more urgent), stack in words, core.
+// Reasons in docs/RTOS_DESIGN.md section 3.
+constexpr unsigned CORE_CONTROL = 0;
+constexpr unsigned CORE_NET     = 1;
+
+constexpr unsigned PRIO_NET     = 5;   // commands incl. "stop" come in here
+constexpr unsigned PRIO_GAME    = 4;   // state machine + drivers (split into drive/feedback/input in phase 3)
+constexpr unsigned PRIO_CONSOLE = 1;   // USB debug console
+
+constexpr uint32_t STACK_NET     = 1024;
+constexpr uint32_t STACK_GAME    = 768;
+constexpr uint32_t STACK_CONSOLE = 768;
+
+constexpr uint32_t GAME_TICK_MS = 5;   // game task wakes at least this often (button, turn timer)
+
 #endif
