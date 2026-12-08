@@ -1,0 +1,7 @@
+build
+!.vscode/*
+CLAUDE.md
+__pycache__/
+docs/
+voice_recognition/models/
+voice_recognition/.venv/

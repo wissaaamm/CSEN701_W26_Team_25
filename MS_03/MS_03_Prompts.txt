@@ -1,0 +1,19 @@
+[2026-12-08] (attached: Milestone 3 description PDF, Milestone 2 description PDF, Vehicles theme project description PDF) ok so we now need to work on milestone 3 of project. i have copied all stuff (except video) from ilestone 2 submission but we need to work on milestone 3. i have given you 3 pdfs the project description and milestone 2 description and milestone 3 description. your first task is to edit the claude.md file to edit the changes for milestone 3. add any extra .md files as you is fit so that we can most best work on the project. also add all prompts in the prompt.txt file (i am project 1 in the project theme pdf)
+
+[2026-12-08] yeah sure fix it and also we change the ai to run on laptop bc the accuracy and useablity of an on device mic is horrible
+
+[2026-12-08] (answered questions) WiFi, Pico as hotspot; Vosk, offline
+
+[2026-12-08] ok now lets start with the model that runs on the pc first and lets test it with my mic
+
+[2026-12-08] uh but will the model only work for me??
+
+[2026-12-08] (pasted the console output of: voice_bridge.py --offline --compare test with my voice)
+
+[2026-12-08] (pasted the console output of the second voice_bridge.py --compare test: go car, forward, light, right, for, stop, top, go far, normal talk)
+
+[2026-12-08] (pasted the console output of the third voice_bridge.py --compare test) in the big gap in the middle i played big crowd audio btw
+
+[2026-12-08] ok please first delete the remains from old model and the driver and featrue of the mic module that i used to have on the car bc i removed it
+
+[2026-12-08] can you rename the laptop folder to something thgats better named
