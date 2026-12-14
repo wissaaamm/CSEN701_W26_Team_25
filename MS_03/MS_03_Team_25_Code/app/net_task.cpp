@@ -1,35 +1,42 @@
-#include "net_task.h"
-
+// net_task (core 1, priority 5): joins the phone hotspot and talks UDP to the
+// laptop's voice recogniser (voice_recognition/voice_bridge.py).
+//
+//   laptop -> car   CMD <word> <score> <seq>   voice command, answered with ACK <seq>
+//                   PING <seq>                  heartbeat every 200 ms (also used to find the car)
+//   car -> laptop   ACK <seq> | PONG <seq> team25-car | STATE <name> | STATUS ... | ERR ...
+//
+// Retried CMDs (same seq) are ACKed again but acted on once. If no packet comes
+// for NET_LINK_TIMEOUT_MS the supervisor gets LINK_LOST (stops a moving car).
+// Replies go to whoever sent the last valid packet, so the laptop's address
+// never has to be configured; the laptop finds the car by broadcasting PING.
 #include <atomic>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
 #include "pico/cyw43_arch.h"
 #include "pico/stdlib.h"
 
 #include "lwip/ip4_addr.h"
+#include "lwip/netif.h"
 #include "lwip/sockets.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
 
 #include "config.h"
-extern "C" {
-#include "dhcpserver.h"   // C code from pico-examples
-}
 #include "log.h"
 #include "rtos_objects.h"
+#include "tasks.h"
 #include "voice_cmd.h"
 
 namespace {
 
 constexpr const char *SEP = " \t\r\n";
+constexpr uint32_t WIFI_LOST_REJOIN_MS = 3000;   // wifi down this long -> join again
 
-dhcp_server_t dhcp;
-int           sock = -1;
+int sock = -1;
 
 sockaddr_in laptop{};            // where replies go: sender of the last valid packet
 bool        have_laptop = false;
@@ -65,6 +72,40 @@ void send_line(const char *fmt, ...) {
     }
 }
 
+bool wifi_up() {
+    return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP;
+}
+
+const char *join_error(int err) {
+    switch (err) {
+        case PICO_ERROR_BADAUTH: return "wrong password";
+        case PICO_ERROR_TIMEOUT: return "timeout (hotspot off or out of range? it must be 2.4 GHz)";
+        default:                 return "connect failed";
+    }
+}
+
+// Blocks only this task until the hotspot is joined. The game keeps running on core 0
+// (voice commands just can't arrive yet). The Pico W's own LED is on while joined.
+void wifi_join() {
+    xEventGroupClearBits(eg_sys, EVT_WIFI_OK);
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, false);
+    for (uint32_t attempt = 1;; ++attempt) {
+        log_printf("net: joining wifi \"%s\" (try %lu)\n", WIFI_SSID, static_cast<unsigned long>(attempt));
+        const int err = cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, WIFI_PASSWORD,
+                                                           CYW43_AUTH_WPA2_AES_PSK, WIFI_JOIN_TIMEOUT_MS);
+        if (err == 0) break;
+        log_printf("net: join failed: %s\n", join_error(err));
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    // no wifi power saving: the chip would otherwise sleep between beacons and
+    // delay commands by up to a few hundred ms
+    cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, true);
+    xEventGroupSetBits(eg_sys, EVT_WIFI_OK);
+    log_printf("net: on wifi \"%s\", car address %s, UDP port %u\n", WIFI_SSID,
+               ip4addr_ntoa(netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA])), NET_UDP_PORT);
+}
+
 bool start_wifi() {
     if (cyw43_arch_init() != 0) {
         log_printf("net: wifi chip init failed\n");
@@ -76,15 +117,7 @@ bool start_wifi() {
     if (TaskHandle_t tcpip = xTaskGetHandle("tcpip_thread")) {
         vTaskCoreAffinitySet(tcpip, 1u << CORE_NET);
     }
-    cyw43_arch_enable_ap_mode(WIFI_AP_SSID, WIFI_AP_PASSWORD, CYW43_AUTH_WPA2_AES_PSK);
-
-    ip4_addr_t gw, mask;
-    gw.addr = PP_HTONL(CYW43_DEFAULT_IP_AP_ADDRESS);    // 192.168.4.1
-    mask.addr = PP_HTONL(CYW43_DEFAULT_IP_MASK);
-    cyw43_arch_lwip_begin();                            // raw lwIP calls need the lwIP lock
-    dhcp_server_init(&dhcp, &cyw43_state.netif[CYW43_ITF_AP], &gw, &mask);
-    cyw43_arch_lwip_end();
-    if (dhcp.udp == nullptr) log_printf("net: DHCP server could not start (no UDP pcb)\n");
+    cyw43_arch_enable_sta_mode();
 
     sock = lwip_socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) {
@@ -102,25 +135,24 @@ bool start_wifi() {
     timeval tv{};
     tv.tv_usec = NET_RX_TIMEOUT_MS * 1000;
     lwip_setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-
-    log_printf("net: wifi \"%s\" up, laptop -> 192.168.4.1:%u\n", WIFI_AP_SSID, NET_UDP_PORT);
     return true;
 }
 
 void handle_cmd(char *line) {
-    VoiceEvent ev;
+    VoiceCmd cmd;
+    uint8_t  score = 0;
     uint32_t seq = 0;
-    if (!voice_event_parse(line, ev, &seq)) {
+    if (!voice_cmd_parse(line, cmd, score, &seq)) {
         cnt_bad.fetch_add(1);
         send_line("ERR bad command");
         return;
     }
-    if (have_cmd_seq && seq == last_cmd_seq) {   // laptop retry, ACK got lost
+    if (have_cmd_seq && seq == last_cmd_seq) {   // laptop retry, our ACK got lost
         send_line("ACK %lu", static_cast<unsigned long>(seq));
         return;
     }
-    if (xQueueSend(q_voice, &ev, 0) != pdPASS) {
-        log_printf("net: voice queue full, dropped %s\n", voice_cmd_name(ev.cmd));
+    if (!post_voice(cmd, score)) {
+        log_printf("net: event queue full, dropped %s\n", voice_cmd_name(cmd));
         return;   // no ACK, the laptop will retry
     }
     last_cmd_seq = seq;
@@ -138,7 +170,7 @@ void handle_packet(char *msg) {
     if (kind == nullptr) return;
     if (std::strcmp(kind, "PING") == 0) {
         const char *seq = strtok_r(nullptr, SEP, &save);
-        send_line("PONG %s", seq ? seq : "0");
+        send_line("PONG %s team25-car", seq ? seq : "0");
     } else {
         cnt_bad.fetch_add(1);
         send_line("ERR unknown message");
@@ -151,17 +183,14 @@ void set_link(bool up) {
     if (up) {
         xEventGroupSetBits(eg_sys, EVT_LINK_UP);
         log_printf("net: link up, laptop %s\n", ip4addr_ntoa(reinterpret_cast<const ip4_addr_t *>(&laptop.sin_addr)));
+        post_event(EvType::LINK_OK);
         send_line("STATE %s", state_name);
         return;
     }
     xEventGroupClearBits(eg_sys, EVT_LINK_UP);
     have_cmd_seq = false;   // the laptop may restart and reuse sequence numbers
     log_printf("net: link lost (no packet for %lu ms)\n", static_cast<unsigned long>(NET_LINK_TIMEOUT_MS));
-    if (LINK_LOSS_STOPS_CAR) {
-        // "stop" can't reach the car any more, so stop it ourselves
-        VoiceEvent stop{VoiceCmd::STOP, 0, now_ms()};
-        xQueueSend(q_voice, &stop, 0);
-    }
+    post_event(EvType::LINK_LOST);
 }
 
 void send_queued_lines() {
@@ -186,22 +215,23 @@ void net_post(const char *fmt, ...) {
     va_start(args, fmt);
     vsnprintf(line.text, sizeof(line.text), fmt, args);
     va_end(args);
-    xQueueSend(q_net_tx, &line, 0);
+    xQueueSend(q_net_tx, &line, 0);   // dropped if full; STATUS repeats the state anyway
 }
 
 void net_task(void *) {
     if (!start_wifi()) {
-        // the car still works from the USB console; just stop here
+        // the game still works from the USB console
         log_printf("net: no wifi, laptop link disabled\n");
         vTaskDelete(nullptr);
         return;
     }
-    xEventGroupSetBits(eg_sys, EVT_WIFI_OK);
+    wifi_join();
 
     char buf[72];
     uint32_t next_status = now_ms();
+    uint32_t wifi_down_since = 0;
     while (true) {
-        // blocks for up to NET_RX_TIMEOUT_MS, so the watchdog/status below still run
+        // blocks for up to NET_RX_TIMEOUT_MS, so the watchdogs below still run
         sockaddr_in from{};
         socklen_t from_len = sizeof(from);
         const int n = lwip_recvfrom(sock, buf, sizeof(buf) - 1, 0,
@@ -222,9 +252,22 @@ void net_task(void *) {
         send_queued_lines();
 
         if (link_up && static_cast<int32_t>(now - next_status) >= 0) {
-            send_line("STATUS state=%s link=1 heap=%u", state_name,
+            const bool moving = xEventGroupGetBits(eg_sys) & EVT_MOVING;
+            send_line("STATUS state=%s moving=%d heap=%u", state_name, moving ? 1 : 0,
                       static_cast<unsigned>(xPortGetMinimumEverFreeHeapSize()));
             next_status = now + NET_STATUS_PERIOD_MS;
+        }
+
+        // hotspot gone (phone locked, out of range): join again
+        if (wifi_up()) {
+            wifi_down_since = 0;
+        } else if (wifi_down_since == 0) {
+            wifi_down_since = now;
+        } else if (now - wifi_down_since > WIFI_LOST_REJOIN_MS) {
+            log_printf("net: wifi lost, joining again\n");
+            set_link(false);
+            wifi_join();
+            wifi_down_since = 0;
         }
     }
 }

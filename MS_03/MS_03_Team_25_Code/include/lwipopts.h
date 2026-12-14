@@ -19,7 +19,7 @@
 
 #define LWIP_ARP                    1
 #define LWIP_ETHERNET               1
-#define LWIP_ICMP                   1      // lets the laptop ping 192.168.4.1
+#define LWIP_ICMP                   1      // lets the laptop ping the car
 #define LWIP_RAW                    1
 #define LWIP_IPV4                   1
 #define LWIP_UDP                    1
@@ -28,7 +28,9 @@
 #define TCP_WND                     (8 * TCP_MSS)
 #define TCP_SND_BUF                 (8 * TCP_MSS)
 #define TCP_SND_QUEUELEN            ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
-#define LWIP_DHCP                   0      // we are the access point; dhcpserver hands out addresses
+#define LWIP_DHCP                   1      // the phone hotspot gives the car its address
+#define DHCP_DOES_ARP_CHECK         0      // faster join
+#define LWIP_DHCP_DOES_ACD_CHECK    0
 #define LWIP_DNS                    0
 #define LWIP_NETIF_STATUS_CALLBACK  1
 #define LWIP_NETIF_LINK_CALLBACK    1

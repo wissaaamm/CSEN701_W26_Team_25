@@ -8,15 +8,13 @@
 constexpr bool     RGB_LED_COMMON_ANODE = false;
 constexpr uint32_t RGB_PWM_FREQ_HZ = 5000;
 
-// Buzzer (active, + on GP22)
+// Buzzer (active, + on GP22): wrong phrase / no "go car" = 3 short beeps
 constexpr uint32_t BUZZER_ERROR_BEEPS  = 3;
 constexpr uint32_t BUZZER_ERROR_ON_MS  = 300;
 constexpr uint32_t BUZZER_ERROR_OFF_MS = 100;
 
-// Button
+// Button / limit switch
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
-
-// Limit switch
 constexpr uint32_t LIMIT_SWITCH_DEBOUNCE_MS = 50;
 
 // Servo (pulse range needs calibrating on our SG90)
@@ -32,36 +30,54 @@ constexpr uint32_t MOTOR_PWM_FREQ_HZ = 1000;
 constexpr int      MOTOR_MIN_DUTY_PCT = 45;     // TT motors stall below this (calibrate)
 constexpr bool     MOTOR_LEFT_INVERT  = false;
 constexpr bool     MOTOR_RIGHT_INVERT = false;
-constexpr int      MOTOR_FORWARD_PCT   = 55;     // lower = quieter motors = better voice recognition
-constexpr int      MOTOR_TURN_FAST_PCT = 100;
-constexpr int      MOTOR_TURN_SLOW_PCT = 0;
-constexpr uint32_t T_TURN_MS = 900;             // 90 deg turn time
+constexpr int      MOTOR_FORWARD_PCT   = 55;
+constexpr int      MOTOR_TURN_FAST_PCT = 100;   // outer wheels
+constexpr int      MOTOR_TURN_SLOW_PCT = 0;     // inner wheels ("reduced speed")
+constexpr uint32_t T_TURN_MS = 900;             // 90 deg turn time (calibrate on the maze floor)
 
 // Game
 constexpr uint32_t GAME_ACTIVATION_TIMEOUT_MS = 5000;   // time to say "go car" after the button
 
-// WiFi access point + UDP link to the laptop (protocol: docs/LAPTOP_AI.md)
-#define WIFI_AP_SSID      "TEAM25-CAR"
-#define WIFI_AP_PASSWORD  "voicecar25"                  // WPA2, at least 8 chars
+// WiFi: the car and the laptop both join the phone's hotspot (2.4 GHz, WPA2).
+// The real name/password go in include/wifi_credentials.h, which is not in git.
+#if __has_include("wifi_credentials.h")
+#include "wifi_credentials.h"
+#endif
+#ifndef WIFI_SSID
+#define WIFI_SSID     "TEAM25-HOTSPOT"
+#endif
+#ifndef WIFI_PASSWORD
+#define WIFI_PASSWORD "change-me"
+#endif
+
+// UDP link to the laptop (protocol: voice_recognition/README.md)
 constexpr uint16_t NET_UDP_PORT          = 4210;
 constexpr uint32_t NET_RX_TIMEOUT_MS     = 50;          // recvfrom() wakes up at least this often
 constexpr uint32_t NET_LINK_TIMEOUT_MS   = 1000;        // no packet for this long = link lost (laptop pings every 200 ms)
 constexpr uint32_t NET_STATUS_PERIOD_MS  = 500;
-constexpr bool     LINK_LOSS_STOPS_CAR   = true;        // stop if the link drops while moving (team to confirm)
+constexpr uint32_t WIFI_JOIN_TIMEOUT_MS  = 15000;       // one join attempt; retried forever
+constexpr bool     LINK_LOSS_STOPS_CAR   = true;        // "stop" can't reach the car, so stop it
 
-// RTOS tasks: priority (higher = more urgent), stack in words, core.
-// Reasons in docs/RTOS_DESIGN.md section 3.
+// RTOS tasks: priority (higher = more urgent), stack in words (4 bytes), core.
+// Reasons in the comment at the top of app/main.cpp.
 constexpr unsigned CORE_CONTROL = 0;
 constexpr unsigned CORE_NET     = 1;
 
-constexpr unsigned PRIO_NET     = 5;   // commands incl. "stop" come in here
-constexpr unsigned PRIO_GAME    = 4;   // state machine + drivers (split into drive/feedback/input in phase 3)
-constexpr unsigned PRIO_CONSOLE = 1;   // USB debug console
+constexpr unsigned PRIO_DRIVE      = 5;
+constexpr unsigned PRIO_NET        = 5;
+constexpr unsigned PRIO_SUPERVISOR = 4;
+constexpr unsigned PRIO_INPUT      = 3;
+constexpr unsigned PRIO_FEEDBACK   = 2;
+constexpr unsigned PRIO_CONSOLE    = 1;
 
-constexpr uint32_t STACK_NET     = 1024;
-constexpr uint32_t STACK_GAME    = 768;
-constexpr uint32_t STACK_CONSOLE = 768;
+constexpr uint32_t STACK_DRIVE      = 384;
+constexpr uint32_t STACK_NET        = 1024;
+constexpr uint32_t STACK_SUPERVISOR = 768;
+constexpr uint32_t STACK_INPUT      = 256;
+constexpr uint32_t STACK_FEEDBACK   = 384;
+constexpr uint32_t STACK_CONSOLE    = 768;
 
-constexpr uint32_t GAME_TICK_MS = 5;   // game task wakes at least this often (button, turn timer)
+constexpr uint32_t INPUT_PERIOD_MS   = 10;   // button poll
+constexpr uint32_t CONSOLE_PERIOD_MS = 20;   // USB serial poll
 
 #endif
