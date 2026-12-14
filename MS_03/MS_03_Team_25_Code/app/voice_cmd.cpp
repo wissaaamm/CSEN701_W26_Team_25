@@ -3,8 +3,6 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "pico/time.h"
-
 namespace {
 
 struct Entry {
@@ -35,25 +33,26 @@ VoiceCmd voice_cmd_from_name(const char *name) {
     return VoiceCmd::NONE;
 }
 
-bool voice_event_parse(char *line, VoiceEvent &out, uint32_t *seq) {
+bool voice_cmd_parse(char *line, VoiceCmd &cmd, uint8_t &score, uint32_t *seq) {
     char *save = nullptr;   // strtok_r: console and net tasks parse at the same time
     char *tok = strtok_r(line, SEP, &save);
     if (tok != nullptr && std::strcmp(tok, "CMD") == 0) tok = strtok_r(nullptr, SEP, &save);
     if (tok == nullptr) return false;
 
-    const VoiceCmd cmd = voice_cmd_from_name(tok);
-    if (cmd == VoiceCmd::NONE) return false;
+    const VoiceCmd c = voice_cmd_from_name(tok);
+    if (c == VoiceCmd::NONE) return false;
 
-    int score = 100;
-    if (const char *s = strtok_r(nullptr, SEP, &save)) {
-        score = std::atoi(s);
-        if (score < 0) score = 0;
-        if (score > 100) score = 100;
+    int s = 100;
+    if (const char *t = strtok_r(nullptr, SEP, &save)) {
+        s = std::atoi(t);
+        if (s < 0) s = 0;
+        if (s > 100) s = 100;
     }
     if (seq != nullptr) {
-        const char *s = strtok_r(nullptr, SEP, &save);
-        *seq = s ? static_cast<uint32_t>(std::strtoul(s, nullptr, 10)) : 0;
+        const char *t = strtok_r(nullptr, SEP, &save);
+        *seq = t ? static_cast<uint32_t>(std::strtoul(t, nullptr, 10)) : 0;
     }
-    out = {cmd, static_cast<uint8_t>(score), to_ms_since_boot(get_absolute_time())};
+    cmd = c;
+    score = static_cast<uint8_t>(s);
     return true;
 }

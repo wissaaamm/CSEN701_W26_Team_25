@@ -1,12 +1,24 @@
-// voice car main: FreeRTOS SMP on both cores.
-//
-//   core 1  net_task (5)      wifi access point "TEAM25-CAR", UDP commands from the laptop
-//   core 0  game_task (4)     state machine + drivers
-//   core 0  console_task (1)  USB serial: typed commands, STATS
+// Voice car (CSEN701 MS3, Team 25): FreeRTOS SMP on both RP2040 cores.
 //
 // Voice commands are recognised on the laptop (voice_recognition/voice_bridge.py)
-// and reach the game through the q_voice queue. Priorities, stacks and cores are
-// in config.h, the reasons in docs/RTOS_DESIGN.md.
+// and arrive over the phone hotspot as UDP packets. Every task has one job and
+// owns its hardware; tasks talk only through queues, an event group and a timer
+// (app/rtos_objects.h), never through shared variables.
+//
+//  task        core prio  wakes on                          stack (words)
+//  drive         0   5    q_drive (turn: timeout T_TURN_MS)  384  owns the motors; must react to "stop"/win first
+//  supervisor    0   4    q_events, no timeout               768  state machine; above everything but the motors
+//  input         0   3    every 10 ms (xTaskDelayUntil)      256  button: 30 ms debounce, 10 ms jitter is unnoticeable
+//  feedback      0   2    q_feedback (timeout = next step)   384  LED/buzzer/servo: tens of ms late is fine for a human
+//  console       0   1    every 20 ms (xTaskDelayUntil)      768  USB debug only; printf needs the bigger stack
+//  net           1   5    recvfrom, 50 ms timeout           1024  "stop" arrives here; lwIP sockets + printf
+//  (SDK) cyw43 async + lwIP tcpip_thread on core 1, timer service on core 0
+//
+// Networking is pinned to core 1 and all game hardware to core 0, so WiFi
+// bursts never delay a motor stop, and listening for commands runs truly in
+// parallel with driving. Stack sizes are generous starting values: check the
+// free-stack column of the "stats" console command and keep about 2x the peak.
+// The limit switch is an interrupt: it cuts the motors itself, then posts an event.
 #include <cstdio>
 
 #include "pico/stdlib.h"
@@ -14,65 +26,16 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
-#include "button.h"
-#include "buzzer.h"
-#include "car_state_machine.h"
 #include "config.h"
-#include "console.h"
-#include "limit_switch.h"
 #include "log.h"
-#include "motor_l298n.h"
-#include "net_task.h"
-#include "rgb_led.h"
 #include "rtos_objects.h"
-#include "servo.h"
+#include "tasks.h"
 
-static RgbLed      led;
-static Buzzer      buzzer;
-static Button      button;
-static LimitSwitch limit_switch;
-static Servo       servo;
-static MotorL298N  motors;
-
-// Phase 1: one task owns the state machine and all drivers. It sleeps on the
-// voice queue and wakes at least every GAME_TICK_MS for the button and timers.
-// (Phase 3 splits this into supervisor / drive / feedback / input tasks.)
-static void game_task(void *) {
-    CarStateMachine sm(motors, led, buzzer, servo, button, limit_switch);
-    sm.begin();
-    CarStateMachine::State shown = sm.state();
-    net_post("STATE %s", game_state_name(shown));
-
-    while (true) {
-        VoiceEvent ev;
-        if (xQueueReceive(q_voice, &ev, pdMS_TO_TICKS(GAME_TICK_MS)) == pdPASS) {
-            sm.on_voice(ev);
-        }
-        sm.tick();
-        if (sm.state() != shown) {
-            shown = sm.state();
-            net_post("STATE %s", game_state_name(shown));
-        }
-    }
-}
-
-static TaskHandle_t start_task(TaskFunction_t fn, const char *name, uint32_t stack_words,
-                               unsigned prio, unsigned core) {
-    TaskHandle_t h = nullptr;
-    if (xTaskCreate(fn, name, stack_words, nullptr, prio, &h) != pdPASS) {
-        printf("could not create task %s\n", name);
-        led.set(rgb::RED);
-        while (true) tight_loop_contents();
-    }
-    vTaskCoreAffinitySet(h, 1u << core);
-    return h;
-}
-
-// a broken task must never leave the car driving
+// a fault before or outside the scheduler: never leave the car driving
 [[noreturn]] static void fault_stop() {
     taskDISABLE_INTERRUPTS();
-    motors.emergency_stop();
-    led.set(rgb::RED);
+    drive_emergency_stop();
+    feedback_fault_led();
     while (true) tight_loop_contents();
 }
 
@@ -84,33 +47,38 @@ extern "C" void vApplicationMallocFailedHook() {
     fault_stop();
 }
 
+static void start_task(TaskFunction_t fn, const char *name, uint32_t stack_words,
+                       unsigned prio, unsigned core) {
+    TaskHandle_t h = nullptr;
+    if (xTaskCreate(fn, name, stack_words, nullptr, prio, &h) != pdPASS) {
+        printf("could not create task %s\n", name);
+        fault_stop();
+    }
+    vTaskCoreAffinitySet(h, 1u << core);
+}
+
 int main() {
+    drive_init();     // first, so the motors are off from the start
     stdio_init_all();
+    feedback_init();
+    input_init();
 
-    motors.init();    // first so motors don't move on boot
-    led.init();
-    buzzer.init();
-    button.init();
-    servo.init();
-    limit_switch.init();
-    // runs in the GPIO interrupt: cut the motors at once, the game task sees triggered()
-    limit_switch.set_callback([](void *) { motors.emergency_stop(); });
-
-    sleep_ms(2000);   // time to open the serial monitor
+    sleep_ms(2000);   // time to open the serial monitor (before the scheduler, so no task waits)
     printf("\nteam 25 voice car (FreeRTOS SMP)\n");
-    printf("join wifi \"%s\" and run voice_bridge.py, or type commands here (STATS for task info)\n",
-           WIFI_AP_SSID);
+    printf("joining hotspot \"%s\"; type 'stats', 'button' or a command here\n", WIFI_SSID);
 
     log_init();
     if (!rtos_objects_init()) {
         printf("could not create queues\n");
-        led.set(rgb::RED);
-        while (true) tight_loop_contents();
+        fault_stop();
     }
 
-    start_task(net_task, "net", STACK_NET, PRIO_NET, CORE_NET);
-    start_task(game_task, "game", STACK_GAME, PRIO_GAME, CORE_CONTROL);
+    start_task(drive_task, "drive", STACK_DRIVE, PRIO_DRIVE, CORE_CONTROL);
+    start_task(supervisor_task, "supervisor", STACK_SUPERVISOR, PRIO_SUPERVISOR, CORE_CONTROL);
+    start_task(input_task, "input", STACK_INPUT, PRIO_INPUT, CORE_CONTROL);
+    start_task(feedback_task, "feedback", STACK_FEEDBACK, PRIO_FEEDBACK, CORE_CONTROL);
     start_task(console_task, "console", STACK_CONSOLE, PRIO_CONSOLE, CORE_CONTROL);
+    start_task(net_task, "net", STACK_NET, PRIO_NET, CORE_NET);
 
     vTaskStartScheduler();   // never returns
     return 0;

@@ -1,129 +1,157 @@
 #include "car_state_machine.h"
 
-#include <cstdio>
-
-#include "pico/stdlib.h"
-
 #include "config.h"
 #include "log.h"
 
-const char *game_state_name(CarStateMachine::State s) {
+const char *car_state_name(CarState s) {
     switch (s) {
-        case CarStateMachine::State::INERT:   return "INERT";
-        case CarStateMachine::State::LISTEN:  return "LISTEN";
-        case CarStateMachine::State::IDLE:    return "IDLE";
-        case CarStateMachine::State::FORWARD: return "FORWARD";
-        case CarStateMachine::State::TURNING: return "TURNING";
-        case CarStateMachine::State::WON:     return "WON";
+        case CarState::INERT:   return "INERT";
+        case CarState::LISTEN:  return "LISTEN";
+        case CarState::IDLE:    return "IDLE";
+        case CarState::FORWARD: return "FORWARD";
+        case CarState::TURNING: return "TURNING";
+        case CarState::WON:     return "WON";
     }
     return "?";
 }
 
-CarStateMachine::CarStateMachine(MotorL298N &motors, RgbLed &led, Buzzer &buzzer,
-                                 Servo &servo, Button &button, LimitSwitch &limit)
-    : motors_(motors), led_(led), buzzer_(buzzer), servo_(servo),
-      button_(button), limit_(limit) {}
-
 void CarStateMachine::begin() {
     reset();
+    out_.state_changed(state_);   // tell the laptop even though we were already INERT
 }
 
-void CarStateMachine::enter(State s) {
-    log_printf("game: %s -> %s\n", game_state_name(state_), game_state_name(s));
+void CarStateMachine::enter(CarState s) {
+    if (s == state_) return;
+    log_printf("game: %s -> %s\n", car_state_name(state_), car_state_name(s));
     state_ = s;
+    out_.state_changed(s);
 }
 
 void CarStateMachine::reset() {
-    motors_.stop();
-    motors_.release_emergency_stop();
-    limit_.clear();
-    buzzer_.cancel();
-    servo_.set_angle(SERVO_REST_ANGLE);
-    led_.off();
-    enter(State::INERT);
+    out_.stop_activation_timer();
+    out_.drive(DriveOp::RESET);   // motors 0 and clear a limit-switch lock
+    out_.all_off();
+    enter(CarState::INERT);
+}
+
+void CarStateMachine::start_listening() {
+    ++listen_gen_;
+    out_.drive(DriveOp::RESET);
+    out_.led(rgb::YELLOW);
+    out_.start_activation_timer(listen_gen_);
+    enter(CarState::LISTEN);
 }
 
 void CarStateMachine::start_turn(VoiceCmd dir) {
-    // inside wheels slow, outside fast
-    if (dir == VoiceCmd::LEFT) {
-        motors_.set(MOTOR_TURN_SLOW_PCT, MOTOR_TURN_FAST_PCT);
-    } else {
-        motors_.set(MOTOR_TURN_FAST_PCT, MOTOR_TURN_SLOW_PCT);
-    }
-    deadline_ = make_timeout_time_ms(T_TURN_MS);
-    enter(State::TURNING);
+    ++turn_id_;
+    out_.drive(dir == VoiceCmd::LEFT ? DriveOp::LEFT : DriveOp::RIGHT, turn_id_);
+    enter(CarState::TURNING);
 }
 
-void CarStateMachine::on_voice(const VoiceEvent &ev) {
-    const VoiceCmd cmd = ev.cmd;
-    log_printf("game: heard %s (%u%%)\n", voice_cmd_name(cmd), ev.score_pct);
-    switch (state_) {
-        case State::INERT:
-        case State::WON:
+void CarStateMachine::handle(const SysEvent &ev) {
+    switch (ev.type) {
+        case EvType::BUTTON:
+            on_button();
             break;
 
-        case State::LISTEN:
-            // only go car counts here, timeout is in tick()
-            if (cmd == VoiceCmd::GO_CAR) {
-                led_.set(rgb::GREEN);
-                enter(State::IDLE);
-            } else {
-                log_printf("game: ignored %s while waiting for go car\n", voice_cmd_name(cmd));
+        case EvType::VOICE:
+            on_voice(ev.cmd, ev.score);
+            break;
+
+        case EvType::LIMIT:
+            on_limit();
+            break;
+
+        case EvType::TURN_DONE:
+            if (state_ == CarState::TURNING && ev.arg == turn_id_) enter(CarState::IDLE);
+            break;
+
+        case EvType::ACTIVATION_TIMEOUT:
+            if (state_ == CarState::LISTEN && ev.arg == listen_gen_) {
+                log_printf("game: no \"go car\" in time\n");
+                out_.error_beeps();
+                out_.led(rgb::OFF);
+                enter(CarState::INERT);
             }
             break;
 
-        case State::IDLE:
-        case State::FORWARD:
-        case State::TURNING:
-            if (cmd == VoiceCmd::STOP) {
-                motors_.stop();
-                if (state_ != State::IDLE) enter(State::IDLE);
-            } else if (state_ != State::IDLE) {
-                // only stop works while moving
-                log_printf("game: ignored %s while moving\n", voice_cmd_name(cmd));
-            } else if (cmd == VoiceCmd::FORWARD) {
-                motors_.set(MOTOR_FORWARD_PCT, MOTOR_FORWARD_PCT);
-                if (state_ != State::FORWARD) enter(State::FORWARD);
+        case EvType::LINK_LOST:
+            log_printf("game: laptop link lost\n");
+            if (LINK_LOSS_STOPS_CAR && moving()) {
+                out_.drive(DriveOp::STOP);   // "stop" could not reach us any more
+                enter(CarState::IDLE);
+            }
+            break;
+
+        case EvType::LINK_OK:
+            log_printf("game: laptop link ok\n");
+            break;
+    }
+}
+
+void CarStateMachine::on_button() {
+    if (state_ == CarState::INERT) {
+        start_listening();
+    } else {
+        log_printf("game: button -> reset\n");
+        reset();
+    }
+}
+
+void CarStateMachine::on_voice(VoiceCmd cmd, uint8_t score) {
+    log_printf("game: heard %s (%u%%) in %s\n", voice_cmd_name(cmd), score, car_state_name(state_));
+    switch (state_) {
+        case CarState::INERT:
+        case CarState::WON:
+            break;   // press the button first / game over
+
+        case CarState::LISTEN:
+            if (cmd == VoiceCmd::GO_CAR) {
+                out_.stop_activation_timer();
+                out_.led(rgb::GREEN);
+                enter(CarState::IDLE);
+            } else {
+                // wrong phrase: 3 beeps, and a fresh window to try again
+                log_printf("game: wrong phrase, waiting for \"go car\"\n");
+                out_.error_beeps();
+                ++listen_gen_;
+                out_.start_activation_timer(listen_gen_);
+            }
+            break;
+
+        case CarState::IDLE:
+            if (cmd == VoiceCmd::FORWARD) {
+                out_.drive(DriveOp::FORWARD);
+                enter(CarState::FORWARD);
             } else if (cmd == VoiceCmd::LEFT || cmd == VoiceCmd::RIGHT) {
                 start_turn(cmd);
+            } else if (cmd == VoiceCmd::STOP) {
+                out_.drive(DriveOp::STOP);   // already stopped; harmless
+            }
+            break;
+
+        case CarState::FORWARD:
+        case CarState::TURNING:
+            if (cmd == VoiceCmd::STOP) {
+                out_.drive(DriveOp::STOP);
+                enter(CarState::IDLE);
+            } else {
+                // spec: a command runs until "stop", then the next command
+                log_printf("game: ignored %s, say stop first\n", voice_cmd_name(cmd));
             }
             break;
     }
 }
 
-void CarStateMachine::tick() {
-    // button starts listening, or resets
-    if (button_.was_pressed()) {
-        if (state_ == State::INERT) {
-            led_.set(rgb::YELLOW);
-            deadline_ = make_timeout_time_ms(GAME_ACTIVATION_TIMEOUT_MS);
-            enter(State::LISTEN);
-        } else {
-            reset();
-        }
-    }
-
-    // limit switch (motors already stopped in the interrupt)
-    if (limit_.triggered()) {
-        limit_.clear();
-        if (state_ == State::IDLE || state_ == State::FORWARD || state_ == State::TURNING) {
-            motors_.stop();
-            led_.set(rgb::BLUE);
-            servo_.release_reward();
-            enter(State::WON);
-        } else if (state_ != State::WON) {
-            motors_.release_emergency_stop();   // not driving, ignore
-        }
-    }
-
-    // timers
-    if (state_ == State::LISTEN && time_reached(deadline_)) {
-        log_printf("game: no \"go car\" in time\n");
-        buzzer_.error_pattern();
-        led_.off();
-        enter(State::INERT);
-    } else if (state_ == State::TURNING && time_reached(deadline_)) {
-        motors_.stop();
-        enter(State::IDLE);
+void CarStateMachine::on_limit() {
+    if (driving()) {
+        // motors were already cut in the interrupt; make drive_task agree
+        out_.drive(DriveOp::STOP);
+        out_.led(rgb::BLUE);
+        out_.release_reward();
+        enter(CarState::WON);
+    } else if (state_ != CarState::WON) {
+        log_printf("game: limit switch ignored (not driving)\n");
+        out_.drive(DriveOp::RESET);   // undo the interrupt's motor lock
     }
 }

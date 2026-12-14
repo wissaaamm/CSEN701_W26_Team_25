@@ -1,20 +1,23 @@
-#include "console.h"
-
+// console_task (core 0, priority 1): USB serial debug console, best effort.
+//   go_car / forward / left / right / stop   same as a voice command from the laptop
+//   button / limit                           pretend the start button / win switch was pressed
+//   stats                                    tasks: priority, core, free stack, CPU %; heap; wifi
 #include <cstring>
+#include <strings.h>
 
 #include "pico/stdlib.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
 
+#include "config.h"
 #include "log.h"
-#include "net_task.h"
 #include "rtos_objects.h"
+#include "tasks.h"
 #include "voice_cmd.h"
 
 namespace {
 
-constexpr uint32_t POLL_MS  = 20;
 constexpr uint32_t IDLE_END_MS = 1000;   // no line ending after this long = end of line
 constexpr size_t   LINE_MAX = 48;
 
@@ -55,7 +58,7 @@ bool read_line() {
     return false;
 }
 
-const char *state_letter(eTaskState s) {
+const char *state_text(eTaskState s) {
     switch (s) {
         case eRunning:   return "run";
         case eReady:     return "ready";
@@ -84,7 +87,7 @@ void print_stats() {
         const unsigned mask = static_cast<unsigned>(t.uxCoreAffinityMask);
         const char *core = mask == 1u ? "0" : mask == 2u ? "1" : "any";
         log_printf("%-16s %4u %5s %5s %5lu words %4lu\n", t.pcTaskName,
-                   static_cast<unsigned>(t.uxCurrentPriority), core, state_letter(t.eCurrentState),
+                   static_cast<unsigned>(t.uxCurrentPriority), core, state_text(t.eCurrentState),
                    static_cast<unsigned long>(t.usStackHighWaterMark),
                    static_cast<unsigned long>(t.ulRunTimeCounter * 100u / total));
     }
@@ -93,8 +96,9 @@ void print_stats() {
                static_cast<unsigned>(xPortGetMinimumEverFreeHeapSize()),
                static_cast<unsigned>(configTOTAL_HEAP_SIZE));
     const EventBits_t bits = xEventGroupGetBits(eg_sys);
-    log_printf("wifi %s, laptop link %s\n", (bits & EVT_WIFI_OK) ? "up" : "down",
-               (bits & EVT_LINK_UP) ? "up" : "down");
+    log_printf("wifi \"%s\" %s, laptop link %s, car %s\n", WIFI_SSID,
+               (bits & EVT_WIFI_OK) ? "joined" : "not joined", (bits & EVT_LINK_UP) ? "up" : "down",
+               (bits & EVT_MOVING) ? "moving" : "not moving");
     const NetCounters c = net_counters();
     log_printf("net: %lu packets in, %lu replies out, %lu send errors, %lu bad messages\n",
                static_cast<unsigned long>(c.rx), static_cast<unsigned long>(c.tx),
@@ -103,16 +107,26 @@ void print_stats() {
 }
 
 void handle_line() {
-    if (std::strcmp(line, "STATS") == 0 || std::strcmp(line, "stats") == 0) {
+    bool ok = true;
+    if (strcasecmp(line, "stats") == 0) {
         print_stats();
         return;
     }
-    VoiceEvent ev;
-    if (!voice_event_parse(line, ev)) {
-        log_printf("console: unknown '%s' (try: go_car forward left right stop STATS)\n", line);
-        return;
+    if (strcasecmp(line, "button") == 0) {
+        ok = post_event(EvType::BUTTON);
+    } else if (strcasecmp(line, "limit") == 0) {
+        drive_emergency_stop();   // same as the real switch's interrupt
+        ok = post_event(EvType::LIMIT);
+    } else {
+        VoiceCmd cmd;
+        uint8_t  score = 100;
+        if (!voice_cmd_parse(line, cmd, score)) {
+            log_printf("console: unknown '%s' (try: button go_car forward left right stop limit stats)\n", line);
+            return;
+        }
+        ok = post_voice(cmd, score);
     }
-    if (xQueueSend(q_voice, &ev, 0) != pdPASS) log_printf("console: voice queue full\n");
+    if (!ok) log_printf("console: event queue full\n");
 }
 
 }  // namespace
@@ -121,6 +135,6 @@ void console_task(void *) {
     TickType_t wake = xTaskGetTickCount();
     while (true) {
         while (read_line()) handle_line();
-        xTaskDelayUntil(&wake, pdMS_TO_TICKS(POLL_MS));
+        xTaskDelayUntil(&wake, pdMS_TO_TICKS(CONSOLE_PERIOD_MS));
     }
 }
