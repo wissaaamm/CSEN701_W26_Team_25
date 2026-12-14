@@ -1,14 +1,16 @@
 """Voice bridge for the Team 25 voice car (CSEN701 MS3).
 
 Laptop mic -> Vosk (offline, grammar limited to our commands) -> UDP to the Pico W.
+The car and the laptop are both on the phone's hotspot; the laptop finds the car
+by itself (broadcast + asking every address of the hotspot network).
 
     python voice_bridge.py --list-mics
     python voice_bridge.py --offline            # just test recognition, no car needed
-    python voice_bridge.py                      # laptop joined to the TEAM25-CAR wifi
+    python voice_bridge.py                      # laptop and car on the same hotspot
 
-Protocol (see docs/LAPTOP_AI.md):
-    laptop -> pico   CMD <word> <score> <seq>  |  PING <seq>  |  RESET <seq>
-    pico -> laptop   ACK <seq>  |  PONG <seq>  |  STATE <name>  |  STATUS ...  |  ERR ...
+Protocol:
+    laptop -> pico   CMD <word> <score> <seq>  |  PING <seq>
+    pico -> laptop   ACK <seq>  |  PONG <seq> team25-car  |  STATE <name>  |  STATUS ...  |  ERR ...
 """
 import argparse
 import json
@@ -44,7 +46,6 @@ CONFIRM = {
     "forward": {"forward", "forwards", "foreword"},
     "left": {"left"},
     "right": {"right"},
-    "stop": {"stop", "stops", "stopped", "stopping"},   # only used by --compare checks; stop isn't verified
 }
 GO_WORDS = {"go", "goes", "car", "cars"}
 GO_REJECT = {"far", "for", "four", "fart", "father"}
@@ -65,12 +66,12 @@ def log(msg):
 
 # ---------------------------------------------------------------- recognition
 
-def parse_words(words, strict_go_car=False):
+def parse_words(words):
     """Turn the grammar recognizer's words into commands:
     [{"cmd", "conf", "start", "end"}], e.g. go + car -> go_car.
 
     In the first voice test (2026-12-08) "car" was often dropped, so a lone
-    "go" also counts as go_car unless strict_go_car is set.
+    "go" also counts as go_car (the free recognizer still has to agree).
     """
     out = []
     i = 0
@@ -83,7 +84,7 @@ def parse_words(words, strict_go_car=False):
             item.update(cmd="go_car", conf=min(item["conf"], nxt.get("conf", 1.0)),
                         end=nxt.get("end", item["end"]))
             i += 1
-        elif w["word"] == "go" and not strict_go_car:
+        elif w["word"] == "go":
             item["cmd"] = "go_car"
         elif w["word"] in PHRASES:
             item["cmd"] = PHRASES[w["word"]]
@@ -95,7 +96,7 @@ def parse_words(words, strict_go_car=False):
 def agrees(cmd, heard):
     """Does the free transcript (list of words) back up this command?"""
     if cmd == "unknown":
-        return True
+        return bool(heard)          # real speech, not a cough or a bump
     if cmd == "go_car":
         return not (set(heard) & GO_REJECT) and bool(set(heard) & GO_WORDS)
     return bool(set(heard) & CONFIRM[cmd])
@@ -110,34 +111,27 @@ class Recognizer:
     Both get identical audio from the start, so their word times line up.
     """
 
-    def __init__(self, model_path, rate, verify=True, compare=False, strict_go_car=False):
+    def __init__(self, model_path, rate):
         SetLogLevel(-1)
         if not os.path.isdir(model_path):
             sys.exit(f"vosk model not found: {model_path} (see voice_recognition/README.md)")
-        self.compare = compare
-        self.strict_go_car = strict_go_car
         self.model = Model(model_path)
         self.rec = KaldiRecognizer(self.model, rate, json.dumps(GRAMMAR))
         self.rec.SetWords(True)
         self.partial = ""                 # grammar partial
-        self.free = None
+        self.free = KaldiRecognizer(self.model, rate)
+        self.free.SetWords(True)
         self.free_words = []              # recent finished words (with times)
         self.free_partial = ""
-        if verify or compare:
-            self.free = KaldiRecognizer(self.model, rate)
-            self.free.SetWords(True)
 
     def feed(self, data):
         """Feed one audio block. Returns ('final', cmds, text), ('partial', text) or None."""
-        if self.free is not None:
-            if self.free.AcceptWaveform(data):
-                words = json.loads(self.free.Result()).get("result", [])
-                self.free_words = (self.free_words + words)[-40:]
-                self.free_partial = ""
-                if self.compare and words:
-                    log("  free: " + " ".join(f"{w['word']}({w['conf']:.2f})" for w in words))
-            else:
-                self.free_partial = json.loads(self.free.PartialResult()).get("partial", "")
+        if self.free.AcceptWaveform(data):
+            words = json.loads(self.free.Result()).get("result", [])
+            self.free_words = (self.free_words + words)[-40:]
+            self.free_partial = ""
+        else:
+            self.free_partial = json.loads(self.free.PartialResult()).get("partial", "")
 
         if self.rec.AcceptWaveform(data):
             res = json.loads(self.rec.Result())
@@ -145,14 +139,12 @@ class Recognizer:
             text = res.get("text", "")
             if not text:
                 return None
-            return "final", parse_words(res.get("result", []), self.strict_go_car), text
+            return "final", parse_words(res.get("result", [])), text
 
         partial = json.loads(self.rec.PartialResult()).get("partial", "")
         if partial != self.partial:
             self.partial = partial
             if partial:
-                if self.compare and "stop" in partial.split():
-                    log(f'  partial: "{partial}" (free: "{self.free_partial}")')
                 return "partial", partial
         return None
 
@@ -173,23 +165,51 @@ class Recognizer:
 
 # ---------------------------------------------------------------- udp link
 
+def local_ipv4():
+    """This laptop's IPv4 addresses (all adapters), without loopback/link-local."""
+    ips = set()
+    try:
+        ips.update(i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
+    except OSError:
+        pass
+    try:                                    # the adapter with the default route (sends nothing)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ips.add(s.getsockname()[0])
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if not ip.startswith(("127.", "169.254.")))
+
+
 class CarLink:
+    """UDP link to the car: reliable commands (seq + ACK + retries), heartbeat
+    pings, car state. Finds the car's address on the hotspot by itself."""
     RESEND_S = 0.10
     MAX_TRIES = 5
     PING_S = 0.20
     LINK_TIMEOUT_S = 1.0
+    FIND_EVERY_S = 1.0       # while the car isn't answering: broadcast a PING this often
+    SWEEP_EVERY_S = 3.0      # ...and ask every address of the local networks this often
+    REFIND_AFTER_S = 3.0     # car silent this long -> look for it again (it may have a new address)
 
     def __init__(self, host, port):
-        self.addr = (host, port)
+        self.port = port
+        self.fixed = host is not None           # --host given: never search
+        self.addr = (host, port) if host else None
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self.sock.bind(("", 0))
         self.sock.settimeout(0.02)
+        if hasattr(socket, "SIO_UDP_CONNRESET"):
+            # Windows: an ICMP "port unreachable" (e.g. from the search) would
+            # otherwise make the next recvfrom() fail with WinError 10054
+            self.sock.ioctl(socket.SIO_UDP_CONNRESET, False)
         self.seq = 0
         self.pending = {}            # seq -> [msg, tries, next_send, first_send]
         self.lock = threading.Lock()
         self.last_pong = 0.0
         self.link_up = False
-        self.send_errors = 0
+        self.state = "?"             # car state from STATE / STATUS lines
         self.started = time.monotonic()
         self.hinted = False
         self.running = True
@@ -201,11 +221,25 @@ class CarLink:
             self.seq += 1
             return self.seq
 
-    def _raw_send(self, msg):
+    def _raw_send(self, msg, addr=None):
+        addr = addr or self.addr
+        if addr is None:
+            return                   # car not found yet
         try:
-            self.sock.sendto(msg.encode(), self.addr)
+            self.sock.sendto(msg.encode(), addr)
         except OSError:
-            self.send_errors += 1    # not on the car's wifi yet, keep trying
+            pass                     # not on the hotspot yet, keep trying
+
+    def _search(self, sweep):
+        """Ask for the car on every local network. The car answers PONG from its address."""
+        targets = {"255.255.255.255"}
+        for ip in local_ipv4():
+            base = ip.rsplit(".", 1)[0]
+            targets.add(base + ".255")
+            if sweep:                # some hotspots don't pass broadcasts between clients
+                targets.update(f"{base}.{i}" for i in range(1, 255))
+        for t in targets:
+            self._raw_send("PING 0", (t, self.port))
 
     def send_reliable(self, msg_no_seq):
         seq = self._next_seq()
@@ -216,38 +250,63 @@ class CarLink:
         self._raw_send(msg)
         return seq
 
-    def _handle(self, line):
+    def _handle(self, line, src):
         parts = line.split()
         if not parts:
             return
         kind = parts[0]
-        if kind == "ACK" and len(parts) >= 2 and parts[1].isdigit():
+        if kind == "PONG":
+            if self.addr is None or (not self.fixed and src[0] != self.addr[0]):
+                self.addr = (src[0], self.port)
+                log(f"found the car at {src[0]}")
+            if src[0] == self.addr[0]:
+                self.last_pong = time.monotonic()
+        elif kind == "ACK" and len(parts) >= 2 and parts[1].isdigit():
             with self.lock:
                 item = self.pending.pop(int(parts[1]), None)
             if item:
                 ms = (time.monotonic() - item[3]) * 1000
                 log(f"  ack {parts[1]} ({ms:.0f} ms, try {item[1]})")
-        elif kind == "PONG":
-            self.last_pong = time.monotonic()
-        elif kind in ("STATE", "ERR"):
+        elif kind == "STATE" and len(parts) >= 2:
+            self.state = parts[1]
             log(f"CAR {line}")
-        elif kind == "STATUS":
-            pass                     # too chatty to print every 500 ms
+        elif kind == "STATUS":       # every 500 ms, too chatty to print
+            for p in parts[1:]:
+                if p.startswith("state="):
+                    self.state = p[6:]
+        elif kind == "ERR":
+            log(f"CAR {line}")
         else:
             log(f"CAR ? {line}")
 
     def _loop(self):
-        next_ping = 0.0
+        next_ping = next_find = next_sweep = 0.0
+        searching_logged = False
         while self.running:
             try:
-                data, _ = self.sock.recvfrom(256)
-                self._handle(data.decode(errors="replace").strip())
-            except socket.timeout:
+                data, src = self.sock.recvfrom(256)
+                self._handle(data.decode(errors="replace").strip(), src)
+            except (socket.timeout, ConnectionResetError):
                 pass
             except OSError:
                 time.sleep(0.02)
 
             now = time.monotonic()
+            up = now - self.last_pong < self.LINK_TIMEOUT_S
+
+            if not self.fixed and not up and now - self.last_pong > self.REFIND_AFTER_S:
+                if not searching_logged:
+                    log("looking for the car on the hotspot...")
+                    searching_logged = True
+                if now >= next_find:
+                    sweep = now >= next_sweep
+                    self._search(sweep)
+                    next_find = now + self.FIND_EVERY_S
+                    if sweep:
+                        next_sweep = now + self.SWEEP_EVERY_S
+            elif up:
+                searching_logged = False
+
             if now >= next_ping:
                 self._raw_send(f"PING {self._next_seq()}")
                 next_ping = now + self.PING_S
@@ -264,13 +323,13 @@ class CarLink:
                     item[2] = now + self.RESEND_S
                     self._raw_send(item[0])
 
-            up = now - self.last_pong < self.LINK_TIMEOUT_S
-            if not up and not self.hinted and now - self.started > 3.0:
+            if self.last_pong == 0.0 and not self.hinted and now - self.started > 5.0:
                 self.hinted = True
-                log("no answer from the car yet: is it on, and is this laptop on the TEAM25-CAR wifi?")
+                log("no answer from the car yet: is it powered (its Pico LED on = joined the hotspot), "
+                    "and is this laptop on the same hotspot?")
             if up != self.link_up:
                 self.link_up = up
-                log("LINK UP" if up else "LINK DOWN (is the laptop on the TEAM25-CAR wifi?)")
+                log("LINK UP" if up else "LINK DOWN (car off or out of hotspot range?)")
 
     def close(self):
         self.running = False
@@ -355,19 +414,11 @@ def main():
     ap.add_argument("--mic", type=int, default=None, help="input device number (see --list-mics)")
     ap.add_argument("--model", default=DEFAULT_MODEL, help="path to the vosk model folder")
     ap.add_argument("--threshold", type=float, default=0.70, help="min confidence to send a command")
-    ap.add_argument("--send-unknown", action="store_true", help="also send confident [unk] as 'unknown'")
-    ap.add_argument("--no-fast-stop", action="store_true", help="don't send stop from partial results")
-    ap.add_argument("--host", default="192.168.4.1", help="Pico W address")
-    ap.add_argument("--port", type=int, default=4210, help="Pico W UDP port")
+    ap.add_argument("--host", default=None, help="car address (default: find it on the hotspot)")
+    ap.add_argument("--port", type=int, default=4210, help="car UDP port")
     ap.add_argument("--offline", action="store_true", help="recognition only, don't talk to the car")
     ap.add_argument("--level", action="store_true", help="print the mic level every second")
     ap.add_argument("--wav", help="feed a 16-bit mono .wav file instead of the mic (for testing)")
-    ap.add_argument("--strict-go-car", action="store_true",
-                    help='require both words "go car" (default: "go" alone is enough)')
-    ap.add_argument("--compare", action="store_true",
-                    help="also print the full-vocabulary transcript (for tuning)")
-    ap.add_argument("--no-verify", action="store_true",
-                    help="don't require the full-vocabulary recognizer to agree (faster, more false commands)")
     args = ap.parse_args()
 
     if args.list_mics:
@@ -381,19 +432,22 @@ def main():
     else:
         stream, rate = open_stream(args.mic, audio_q)
         mic_name = sd.query_devices(args.mic if args.mic is not None else sd.default.device[0])["name"]
-    verify = not args.no_verify
-    rec = Recognizer(args.model, rate, verify=verify, compare=args.compare,
-                     strict_go_car=args.strict_go_car)
+    rec = Recognizer(args.model, rate)
     link = None if args.offline else CarLink(args.host, args.port)
 
-    log(f"mic: {mic_name} @ {rate} Hz, threshold {args.threshold:.2f}, "
-        f"{'offline' if args.offline else f'car at {args.host}:{args.port}'}")
+    where = "offline" if args.offline else (f"car at {args.host}:{args.port}" if args.host
+                                             else f"car: searching the hotspot, port {args.port}")
+    log(f"mic: {mic_name} @ {rate} Hz, threshold {args.threshold:.2f}, {where}")
     log("say: go car / forward / left / right / stop   (ctrl+c to quit)")
 
     stop_sent = False         # stop already sent from a partial in this utterance
     last_sent = ("", 0.0)
-    pending = []              # (command, deadline) waiting for confirmation
+    pending = []              # (command, deadline) waiting for the free recognizer to agree
     level_peak, next_level = 0.0, time.monotonic() + 1
+
+    def car_listening():
+        """Is the car waiting for "go car"? Then any other speech is a wrong phrase (3 beeps)."""
+        return link is not None and link.state == "LISTEN"
 
     def send(cmd, conf, how):
         nonlocal last_sent
@@ -431,16 +485,24 @@ def main():
                     log(f'heard "{text}" -> {desc}')
                     # commands are said on their own. If other speech ([unk]) is in
                     # the same utterance it's probably conversation ("...right now...").
-                    # stop is still allowed: a false stop is harmless, a missed one isn't.
                     in_sentence = any(c["cmd"] == "unknown" for c in cmds)
+                    if in_sentence and car_listening():
+                        # waiting for "go car" and this wasn't a clean "go car": wrong
+                        # phrase, if the free recognizer heard real words (not noise)
+                        span = {"cmd": "unknown", "conf": 1.0,
+                                "start": cmds[0]["start"], "end": cmds[-1]["end"]}
+                        pending.append((span, time.monotonic() + VERIFY_WAIT_S))
+                        stop_sent = False
+                        continue
                     for c in cmds:
-                        if in_sentence and c["cmd"] not in ("stop", "unknown"):
+                        if c["cmd"] == "unknown":
+                            continue
+                        # stop is still allowed in a sentence: a false stop is harmless, a missed one isn't
+                        if in_sentence and c["cmd"] != "stop":
                             log(f"  ignored {c['cmd']}: said inside other speech")
                             continue
                         if c["cmd"] == "stop" and stop_sent:
                             stop_sent = False          # already sent from the partial
-                            continue
-                        if c["cmd"] == "unknown" and not args.send_unknown:
                             continue
                         if c["conf"] < args.threshold:
                             log(f"  ignored {c['cmd']} (conf {c['conf']:.2f} < {args.threshold:.2f})")
@@ -448,17 +510,16 @@ def main():
                         # stop is never held back for confirmation: the free recognizer
                         # sometimes hears a real "stop" as "top", and a missed stop is
                         # the one dangerous failure (a false stop just halts the car)
-                        if verify and c["cmd"] not in ("unknown", "stop"):
-                            pending.append((c, time.monotonic() + VERIFY_WAIT_S))
+                        if c["cmd"] == "stop":
+                            send("stop", c["conf"], "final")
                         else:
-                            send(c["cmd"], c["conf"], "final")
+                            pending.append((c, time.monotonic() + VERIFY_WAIT_S))
                     stop_sent = False
 
                 # fast stop: grammar partial ends in a lone "stop" (no [unk]
                 # chatter around it, which caused a false stop in test 1)
                 words = rec.partial.split()
-                if (not args.no_fast_stop and not stop_sent and words
-                        and words[-1] == "stop" and "[unk]" not in words):
+                if not stop_sent and words and words[-1] == "stop" and "[unk]" not in words:
                     stop_sent = True
                     send("stop", 1.0, "partial")
 
@@ -472,9 +533,13 @@ def main():
                         ok, heard = rec.check_partial(c["cmd"])
                     pending.remove(item)
                     if ok:
-                        send(c["cmd"], c["conf"], "confirmed")
+                        send(c["cmd"], c["conf"], "confirmed" if c["cmd"] != "unknown" else "wrong phrase")
+                    elif c["cmd"] == "unknown":
+                        log("  ignored: noise, no words heard")
                     else:
                         log(f'  rejected {c["cmd"]}: full transcript heard "{heard}"')
+                        if c["cmd"] == "go_car" and car_listening():
+                            send("unknown", 1.0, "wrong phrase")   # e.g. "go far": 3 beeps
     except KeyboardInterrupt:
         log("bye")
     finally:
