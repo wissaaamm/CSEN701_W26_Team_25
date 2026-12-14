@@ -10,51 +10,30 @@ void Button::init() {
     gpio_init(pin_);
     gpio_set_dir(pin_, GPIO_IN);
     gpio_pull_up(pin_);
-    busy_wait_us(50);
+    busy_wait_us(50);   // let the pull-up settle (runs once, before the scheduler)
 
     raw_last_ = read_raw();
     stable_ = raw_last_;
     last_change_us_ = time_us_64();
-    pressed_event_ = false;
-    released_event_ = false;
 }
 
 bool Button::read_raw() const {
     return !gpio_get(pin_);
 }
 
-void Button::update() {
+// the level must stay the same for debounce_ms before it counts
+bool Button::was_pressed() {
     const bool raw = read_raw();
     const uint64_t now = time_us_64();
 
     if (raw != raw_last_) {
         raw_last_ = raw;
         last_change_us_ = now;
-    } else if (raw != stable_ && (now - last_change_us_) >= debounce_us_) {
-        stable_ = raw;
-        if (stable_) {
-            pressed_event_ = true;
-        } else {
-            released_event_ = true;
-        }
+        return false;
     }
-}
-
-bool Button::is_pressed() {
-    update();
-    return stable_;
-}
-
-bool Button::was_pressed() {
-    update();
-    const bool ev = pressed_event_;
-    pressed_event_ = false;
-    return ev;
-}
-
-bool Button::was_released() {
-    update();
-    const bool ev = released_event_;
-    released_event_ = false;
-    return ev;
+    if (raw != stable_ && (now - last_change_us_) >= debounce_us_) {
+        stable_ = raw;
+        return stable_;
+    }
+    return false;
 }

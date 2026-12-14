@@ -4,8 +4,8 @@
 #include <cstdint>
 #include "pins.h"
 
-// L298N: left motors on A, right motors on B
-// speed -100..100, negative = backwards
+// L298N: left motors on A, right motors on B. Speed -100..100, negative = backwards.
+// Owned by drive_task; emergency_stop() may also be called from the limit-switch interrupt.
 class MotorL298N {
 public:
     MotorL298N(unsigned ena = PIN_MOTOR_ENA, unsigned in1 = PIN_MOTOR_IN1, unsigned in2 = PIN_MOTOR_IN2,
@@ -13,20 +13,13 @@ public:
 
     void init();
 
-    void set(int left_pct, int right_pct);
-    void set_left(int pct);
-    void set_right(int pct);
+    void set(int left_pct, int right_pct);   // ignored while emergency-stopped
+    void stop();                             // 0 pwm
 
-    void stop();    // 0 pwm
-    void brake();   // hard stop
-
-    // for the limit switch: stop and ignore set() until released
+    // limit switch: stop and ignore set() until released. Interrupt-safe (register writes only).
     void emergency_stop();
     void release_emergency_stop() { locked_ = false; }
     bool is_emergency_stopped() const { return locked_; }
-
-    int left() const { return left_pct_; }
-    int right() const { return right_pct_; }
 
 private:
     struct Side {
@@ -40,8 +33,8 @@ private:
 
     Side left_;
     Side right_;
-    volatile int  left_pct_ = 0;
-    volatile int  right_pct_ = 0;
+    // the only flag shared with an interrupt: the ISR only sets it,
+    // drive_task only clears it (on a reset from the supervisor)
     volatile bool locked_ = false;
 };
 

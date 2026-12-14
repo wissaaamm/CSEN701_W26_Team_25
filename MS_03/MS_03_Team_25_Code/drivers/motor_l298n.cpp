@@ -51,6 +51,8 @@ uint16_t MotorL298N::pct_to_level(int magnitude_pct) {
 }
 
 void MotorL298N::drive(const Side &s, int pct) {
+    if (pct > 100) pct = 100;
+    if (pct < -100) pct = -100;
     bool forward = pct >= 0;
     if (s.invert) {
         forward = !forward;
@@ -72,51 +74,24 @@ void MotorL298N::drive(const Side &s, int pct) {
     }
     pwm_set_gpio_level(s.en, pct_to_level(magnitude));
 
-    // limit switch may have hit during this
+    // the limit switch may have fired while we were here
     if (locked_) {
         pwm_set_gpio_level(s.en, 0);
     }
 }
 
-void MotorL298N::set_left(int pct) {
-    if (locked_) return;
-    if (pct > 100) pct = 100;
-    if (pct < -100) pct = -100;
-    left_pct_ = pct;
-    drive(left_, pct);
-}
-
-void MotorL298N::set_right(int pct) {
-    if (locked_) return;
-    if (pct > 100) pct = 100;
-    if (pct < -100) pct = -100;
-    right_pct_ = pct;
-    drive(right_, pct);
-}
-
 void MotorL298N::set(int left_pct, int right_pct) {
-    set_left(left_pct);
-    set_right(right_pct);
+    if (locked_) return;
+    drive(left_, left_pct);
+    drive(right_, right_pct);
 }
 
 void MotorL298N::stop() {
     pwm_set_gpio_level(left_.en, 0);
     pwm_set_gpio_level(right_.en, 0);
-    left_pct_ = 0;
-    right_pct_ = 0;
 }
 
 void MotorL298N::emergency_stop() {
     locked_ = true;   // set before stop()
     stop();
-}
-
-void MotorL298N::brake() {
-    for (const Side *s : {&left_, &right_}) {
-        gpio_put(s->in_a, false);
-        gpio_put(s->in_b, false);
-        pwm_set_gpio_level(s->en, MOTOR_PWM_WRAP + 1);
-    }
-    left_pct_ = 0;
-    right_pct_ = 0;
 }

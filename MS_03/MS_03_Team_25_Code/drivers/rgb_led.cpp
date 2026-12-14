@@ -24,38 +24,15 @@ void RgbLed::init() {
         gpio_set_function(pin, GPIO_FUNC_PWM);
         pwm_init(pwm_gpio_to_slice_num(pin), &cfg, true);
     }
-
-    initialised_ = true;
-    color_ = rgb::OFF;
-    apply();
-}
-
-void RgbLed::set(uint8_t r, uint8_t g, uint8_t b) {
-    color_ = {r, g, b};
-    apply();
+    off();
 }
 
 void RgbLed::set(RgbColor c) {
-    color_ = c;
-    apply();
+    pwm_set_gpio_level(pins_[0], c.r);
+    pwm_set_gpio_level(pins_[1], c.g);
+    pwm_set_gpio_level(pins_[2], c.b);
 }
 
 void RgbLed::off() {
     set(rgb::OFF);
-}
-
-void RgbLed::set_brightness(uint8_t level) {
-    brightness_ = level;
-    apply();
-}
-
-void RgbLed::apply() {
-    if (!initialised_) {
-        return;
-    }
-    const uint8_t ch[3] = {color_.r, color_.g, color_.b};
-    for (int i = 0; i < 3; ++i) {
-        const uint16_t level = static_cast<uint16_t>((ch[i] * brightness_ + 127) / 255);
-        pwm_set_gpio_level(pins_[i], level);
-    }
 }

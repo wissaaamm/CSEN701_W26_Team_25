@@ -4,16 +4,12 @@
 #define PINS_H
 
 // L298N
-constexpr unsigned PIN_MOTOR_ENA = 3;   // pwm 1A
-constexpr unsigned PIN_MOTOR_ENB = 2;   // pwm 1B
+constexpr unsigned PIN_MOTOR_ENA = 3;   // pwm 1B, left motors
+constexpr unsigned PIN_MOTOR_ENB = 2;   // pwm 1A, right motors
 constexpr unsigned PIN_MOTOR_IN1 = 6;
 constexpr unsigned PIN_MOTOR_IN2 = 7;
 constexpr unsigned PIN_MOTOR_IN3 = 4;
 constexpr unsigned PIN_MOTOR_IN4 = 5;
-
-// optional LCD (i2c0)
-constexpr unsigned PIN_LCD_SDA = 8;
-constexpr unsigned PIN_LCD_SCL = 9;
 
 // RGB LED
 constexpr unsigned PIN_RGB_R = 10;      // pwm 5A
@@ -25,7 +21,5 @@ constexpr unsigned PIN_LIMIT_SWITCH = 15;
 
 constexpr unsigned PIN_SERVO  = 16;     // pwm 0A
 constexpr unsigned PIN_BUZZER = 22;     // active buzzer, digital
-
-// GP26 used to be the MAX9814 mic (removed in MS3, the AI runs on the laptop now)
 
 #endif
