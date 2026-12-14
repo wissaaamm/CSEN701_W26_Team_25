@@ -37,3 +37,9 @@
 [2026-12-08] serial mointor didnt print anything in step 2
 
 [2026-12-08] ok flashed it, here's the serial output: ---- Closed serial port COM3 due to disconnection from the machine ---- ---- Opened the serial port COM3 ---- net: wifi "TEAM25-CAR" up, laptop -> 192.168.4.1:4210
+
+[2026-12-14] (attached: project description PDF, Milestone 2 description PDF, Milestone 3 description PDF) I have given you 3 pdfs. 1 is the project description, 2 is the milestone (ms) 2 description which i already finished (drivers are all done), 3 is the milestone 3 description which i started working on but didnt finish. i think i already did the ai that runs on pc and classfifes keyword. i tried doing the communication on wifi but it doesnt work so lets refactor it by making them communicate on my phones hotspot (i currently have it connect, if you need password lmk) also the rtos aspect i am not sure if done or not. so please start working and finish it all and test and then tell how to test it on my car. 
+
+also remove any unused code that we dont need for this milestone please. add this prompt to the .txt also
+
+[2026-12-14] commit all over multiple commits straight to main
