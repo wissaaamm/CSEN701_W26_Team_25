@@ -44,8 +44,6 @@ also remove any unused code that we dont need for this milestone please. add thi
 
 [2026-12-14] commit all over multiple commits straight to main
 
-[2026-12-14] do i have to be connect to hotspot before i compile code?
-
 [2026-12-14] can u add in readme how do i build?
 
 [2026-12-14] (pasted terminal output: running "cmake -G Ninja .." in the MS_03 folder gives "Ignoring extra path from command line" and "The source directory ... does not appear to contain CMakeLists.txt")
@@ -58,8 +56,16 @@ also remove any unused code that we dont need for this milestone please. add thi
 
 [2026-12-14] (attached: Milestone 3 description PDF) ok please take a check at this milestone description. and make sure everything is done correctly to a T and everything is done as is the description
 
-[2026-12-14] wdym syack size in task table?
+[2026-12-14] (pasted the output of the "stats" console command from the car: task stack/cpu table, heap, wifi and net counters) is the stack size ok for all?
 
-[2026-12-14] (pasted the output of the "stats" console command from the car: task stack/cpu table, heap, wifi and net counters)
+[2026-12-14] (pasted the RTOS Scheduling section of the Milestone 3 description) did u do this? if so what are the tasks
 
-[2026-12-14] ok currently when u press button is it 5 seconds total or 5 second since when u say a word?
+[2026-12-14] is limit switch a part on input?
+
+[2026-12-14] if you make it every 5 instead of 10 would that me better maybe?
+
+[2026-12-14] ok why isnt supervisor a 5? when a limit switch comes, you want to be able to run that shit immedietly
+
+[2026-12-14] ok so drive just sets the motors?
+
+[2026-12-14] and when a limit switch is added, and irq comes and sets motors to 0 and then puts in suopervisor queue the state?\
