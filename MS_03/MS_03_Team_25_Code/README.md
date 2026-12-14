@@ -19,15 +19,40 @@ voice_recognition/   laptop program (see its README)
 
 ## Build
 
-1. Put the hotspot name and password in `include/wifi_credentials.h` (copy `include/wifi_credentials.example.h`). That file is not in git. Without it the firmware builds with a placeholder network name.
-2. **VS Code:** install the **Raspberry Pi Pico** extension, open this folder, and click **Compile**.
-   **Command line** (Pico SDK 2.x, ARM GCC, CMake, Ninja, `PICO_SDK_PATH` set):
-   ```bash
-   mkdir build && cd build
-   cmake -G Ninja ..
-   ninja
-   ```
-   Output: `build/voice_car.uf2`.
+You don't need to be on the hotspot to build.
+
+**1. WiFi credentials (once).** Copy `include/wifi_credentials.example.h` to `include/wifi_credentials.h` and put in the hotspot name and password. That file is not in git. The name and password are built into the firmware, so rebuild and reflash after you change them. Without the file the firmware still builds, but it uses a placeholder network name and the car never joins.
+
+**2a. Build in VS Code (easiest).**
+1. Install the **Raspberry Pi Pico** extension.
+2. Open the `MS_03_Team_25_Code` folder (this folder, not `MS_03`).
+3. If the extension asks, import it as a Pico project with SDK **2.3.1** and board **pico_w**.
+4. Click **Compile** in the bottom status bar.
+
+**2b. Build from a terminal.** Run every command from **inside `MS_03_Team_25_Code`**. `cmake ..` means "the CMakeLists.txt is one folder up", so it only works from inside `build/`.
+
+PowerShell:
+```powershell
+cd MS_03_Team_25_Code
+# only if cmake/ninja are "not recognized": use the copies installed by the VS Code extension
+$env:Path = "$env:USERPROFILE\.pico-sdk\cmake\v4.3.4\bin;$env:USERPROFILE\.pico-sdk\ninja\v1.13.2;$env:Path"
+mkdir build
+cd build
+cmake -G Ninja ..
+ninja
+```
+Git Bash / Linux / macOS:
+```bash
+cd MS_03_Team_25_Code
+mkdir build && cd build
+cmake -G Ninja ..
+ninja
+```
+After the first time, just run `ninja` inside `build/` to rebuild. If CMake complains about a different generator or a moved folder, delete `build/` and start again.
+
+Without the VS Code extension, set `PICO_SDK_PATH` to a Pico SDK 2.x and have the ARM GCC toolchain on the PATH.
+
+**Output:** `build/voice_car.uf2`.
 
 ## Flash
 

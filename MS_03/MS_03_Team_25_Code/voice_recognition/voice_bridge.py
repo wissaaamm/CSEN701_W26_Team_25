@@ -414,6 +414,8 @@ def main():
     ap.add_argument("--mic", type=int, default=None, help="input device number (see --list-mics)")
     ap.add_argument("--model", default=DEFAULT_MODEL, help="path to the vosk model folder")
     ap.add_argument("--threshold", type=float, default=0.70, help="min confidence to send a command")
+    ap.add_argument("--forward-threshold", type=float, default=0.50,
+                    help="min confidence for forward (it scores lower than the other words)")
     ap.add_argument("--host", default=None, help="car address (default: find it on the hotspot)")
     ap.add_argument("--port", type=int, default=4210, help="car UDP port")
     ap.add_argument("--offline", action="store_true", help="recognition only, don't talk to the car")
@@ -437,7 +439,8 @@ def main():
 
     where = "offline" if args.offline else (f"car at {args.host}:{args.port}" if args.host
                                              else f"car: searching the hotspot, port {args.port}")
-    log(f"mic: {mic_name} @ {rate} Hz, threshold {args.threshold:.2f}, {where}")
+    log(f"mic: {mic_name} @ {rate} Hz, threshold {args.threshold:.2f} "
+        f"(forward {args.forward_threshold:.2f}), {where}")
     log("say: go car / forward / left / right / stop   (ctrl+c to quit)")
 
     stop_sent = False         # stop already sent from a partial in this utterance
@@ -504,8 +507,9 @@ def main():
                         if c["cmd"] == "stop" and stop_sent:
                             stop_sent = False          # already sent from the partial
                             continue
-                        if c["conf"] < args.threshold:
-                            log(f"  ignored {c['cmd']} (conf {c['conf']:.2f} < {args.threshold:.2f})")
+                        need = args.forward_threshold if c["cmd"] == "forward" else args.threshold
+                        if c["conf"] < need:
+                            log(f"  ignored {c['cmd']} (conf {c['conf']:.2f} < {need:.2f})")
                             continue
                         # stop is never held back for confirmation: the free recognizer
                         # sometimes hears a real "stop" as "top", and a missed stop is

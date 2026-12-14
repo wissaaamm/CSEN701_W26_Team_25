@@ -14,7 +14,8 @@ public:
     explicit LimitSwitch(unsigned pin = PIN_LIMIT_SWITCH,
                          uint32_t debounce_ms = LIMIT_SWITCH_DEBOUNCE_MS);
 
-    void init(Callback on_press);
+    void init();                           // pin + pull-up; call before the scheduler
+    void enable_irq(Callback on_press);    // interrupt on the calling core
 
 private:
     static void irq_handler();

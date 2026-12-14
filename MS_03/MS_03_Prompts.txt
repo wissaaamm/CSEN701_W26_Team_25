@@ -43,3 +43,23 @@
 also remove any unused code that we dont need for this milestone please. add this prompt to the .txt also
 
 [2026-12-14] commit all over multiple commits straight to main
+
+[2026-12-14] do i have to be connect to hotspot before i compile code?
+
+[2026-12-14] can u add in readme how do i build?
+
+[2026-12-14] (pasted terminal output: running "cmake -G Ninja .." in the MS_03 folder gives "Ignoring extra path from command line" and "The source directory ... does not appear to contain CMakeLists.txt")
+
+[2026-12-14] ok one last thing are there any files that are useless and need to be deleted?
+
+[2026-12-14] the threshold for forward is a little bit too high, is it possible for me to lower ti?
+
+[2026-12-14] change it so that it is 0.5 for forward
+
+[2026-12-14] (attached: Milestone 3 description PDF) ok please take a check at this milestone description. and make sure everything is done correctly to a T and everything is done as is the description
+
+[2026-12-14] wdym syack size in task table?
+
+[2026-12-14] (pasted the output of the "stats" console command from the car: task stack/cpu table, heap, wifi and net counters)
+
+[2026-12-14] ok currently when u press button is it 5 seconds total or 5 second since when u say a word?

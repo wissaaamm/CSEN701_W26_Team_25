@@ -29,12 +29,13 @@ void on_limit_switch() {
 
 void input_init() {
     button.init();
+    limit_switch.init();
 }
 
 void input_task(void *) {
     // enabled here, not in main(), so the interrupt can only fire once the
     // scheduler runs, and it is taken on this task's core (core 0)
-    limit_switch.init(on_limit_switch);
+    limit_switch.enable_irq(on_limit_switch);
 
     TickType_t wake = xTaskGetTickCount();
     while (true) {

@@ -5,19 +5,27 @@
 // owns its hardware; tasks talk only through queues, an event group and a timer
 // (app/rtos_objects.h), never through shared variables.
 //
-//  task        core prio  wakes on                          stack (words)
-//  drive         0   5    q_drive (turn: timeout T_TURN_MS)  384  owns the motors; must react to "stop"/win first
-//  supervisor    0   4    q_events, no timeout               768  state machine; above everything but the motors
-//  input         0   3    every 10 ms (xTaskDelayUntil)      256  button: 30 ms debounce, 10 ms jitter is unnoticeable
-//  feedback      0   2    q_feedback (timeout = next step)   384  LED/buzzer/servo: tens of ms late is fine for a human
-//  console       0   1    every 20 ms (xTaskDelayUntil)      768  USB debug only; printf needs the bigger stack
-//  net           1   5    recvfrom, 50 ms timeout           1024  "stop" arrives here; lwIP sockets + printf
-//  (SDK) cyw43 async + lwIP tcpip_thread on core 1, timer service on core 0
+//  task        core prio  wakes on                          stack  peak  why this priority
+//  drive         0   5    q_drive (turn: timeout T_TURN_MS)   384    42  owns the motors; must react to "stop"/win first
+//  supervisor    0   4    q_events, no timeout                768   163  state machine; above everything but the motors
+//  input         0   3    every 10 ms (xTaskDelayUntil)       256    42  button: 30 ms debounce, 10 ms jitter is unnoticeable
+//  feedback      0   2    q_feedback (timeout = next step)    384   168  LED/buzzer/servo: tens of ms late is fine for a human
+//  console       0   1    every 20 ms (xTaskDelayUntil)       768   123  USB debug only
+//  net           1   5    recvfrom, 50 ms timeout            1024   284  "stop" arrives here; lwIP sockets
+//  (SDK) timer service (core 0, prio 3): 512, peak 55. lwIP tcpip_thread (core 1, prio 6): 512, peak 56.
+//        cyw43 async context (core 1, prio 4): set by the SDK.
+//
+// Stacks are in words (4 bytes). "peak" is the most each task ever used, measured
+// on the car with the "stats" console command after playing the game. Sizing rule: at least 2x the peak, and at least 256 words for
+// any task that can print: one log_printf call alone takes roughly 120 words, and
+// drive/input only print on rare error paths that the game run didn't hit.
+// RAM is not tight (36 KB of the 64 KB FreeRTOS heap still free), so the extra
+// margin costs nothing, and an overflow would stop the car (red LED) mid-demo.
+// CPU load: both idle tasks got 49% each, so on average the tasks use about 2% of the CPU.
 //
 // Networking is pinned to core 1 and all game hardware to core 0, so WiFi
 // bursts never delay a motor stop, and listening for commands runs truly in
-// parallel with driving. Stack sizes are generous starting values: check the
-// free-stack column of the "stats" console command and keep about 2x the peak.
+// parallel with driving.
 // The limit switch is an interrupt: it cuts the motors itself, then posts an event.
 #include <cstdio>
 

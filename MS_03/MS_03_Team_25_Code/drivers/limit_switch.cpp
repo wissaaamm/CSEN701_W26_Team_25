@@ -11,13 +11,14 @@ static constexpr uint32_t EDGE_MASK = GPIO_IRQ_EDGE_FALL | GPIO_IRQ_EDGE_RISE;
 LimitSwitch::LimitSwitch(unsigned pin, uint32_t debounce_ms)
     : pin_(pin), debounce_us_(static_cast<uint64_t>(debounce_ms) * 1000u) {}
 
-// call before the scheduler starts: the interrupt is enabled on the calling core
-void LimitSwitch::init(Callback on_press) {
+void LimitSwitch::init() {
     gpio_init(pin_);
     gpio_set_dir(pin_, GPIO_IN);
     gpio_pull_up(pin_);
-    busy_wait_us(50);
+    busy_wait_us(50);   // let the pull-up settle (runs once, before the scheduler)
+}
 
+void LimitSwitch::enable_irq(Callback on_press) {
     instance_ = this;
     callback_ = on_press;
     last_edge_us_ = time_us_64();

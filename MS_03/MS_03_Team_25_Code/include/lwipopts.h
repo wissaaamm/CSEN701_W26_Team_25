@@ -47,7 +47,7 @@
 // lwIP threads and mailboxes (FreeRTOS)
 // lwIP thread stack sizes are in BYTES: the FreeRTOS port divides by 4
 // (sys_arch.c, LWIP_FREERTOS_THREAD_STACKSIZE_IS_STACKWORDS = 0)
-#define TCPIP_THREAD_STACKSIZE      2048   // = 512 words; STATS showed ~49 words used at idle
+#define TCPIP_THREAD_STACKSIZE      2048   // = 512 words; stats: peak 56 words
 #define TCPIP_THREAD_PRIO           6      // above net_task (5): packets are processed before the reader runs
 #define TCPIP_MBOX_SIZE             8
 #define DEFAULT_THREAD_STACKSIZE    1024   // bytes, see above
