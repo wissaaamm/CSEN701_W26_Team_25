@@ -8,6 +8,9 @@ by itself (broadcast + asking every address of the hotspot network).
     python voice_bridge.py --offline            # just test recognition, no car needed
     python voice_bridge.py                      # laptop and car on the same hotspot
 
+Saying "tutorial" or "dashboard" pops up a page on this laptop (how to play +
+leaderboard / live stats). Those two words never go to the car.
+
 Protocol:
     laptop -> pico   CMD <word> <score> <seq>  |  PING <seq>
     pico -> laptop   ACK <seq>  |  PONG <seq> team25-car  |  STATE <name>  |  STATUS ...  |  ERR ...
@@ -17,27 +20,40 @@ import json
 import math
 import os
 import queue
+import shutil
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
+import webbrowser
+from collections import OrderedDict, deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import sounddevice as sd
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MODEL = os.path.join(HERE, "models", "vosk-model-small-en-us-0.15")
+WEB_DIR = os.path.join(HERE, "web")
+LEADERBOARD_FILE = os.path.join(HERE, "leaderboard.json")
 
-# phrase the recognizer may return -> command name sent to the car
+# phrase the recognizer may return -> command name
 PHRASES = {
     "go car": "go_car",
     "forward": "forward",
     "left": "left",
     "right": "right",
     "stop": "stop",
+    "tutorial": "tutorial",
+    "dashboard": "dashboard",
 }
 GRAMMAR = list(PHRASES) + ["[unk]"]
+
+# Laptop-only words: they open a page here and are never sent to the car.
+# Long words on purpose: "help" is close to "left", "stats" starts like "stop".
+LOCAL_PAGES = {"tutorial": "help", "dashboard": "dashboard"}
 
 # Words the full-vocabulary recognizer must hear for a command to be accepted.
 # The grammar recognizer forces sound-alikes onto commands (light -> right,
@@ -46,6 +62,8 @@ CONFIRM = {
     "forward": {"forward", "forwards", "foreword"},
     "left": {"left"},
     "right": {"right"},
+    "tutorial": {"tutorial", "tutorials"},
+    "dashboard": {"dashboard", "dashboards"},
 }
 GO_WORDS = {"go", "goes", "car", "cars"}
 GO_REJECT = {"far", "for", "four", "fart", "father"}
@@ -192,7 +210,8 @@ class CarLink:
     SWEEP_EVERY_S = 3.0      # ...and ask every address of the local networks this often
     REFIND_AFTER_S = 3.0     # car silent this long -> look for it again (it may have a new address)
 
-    def __init__(self, host, port):
+    def __init__(self, host, port, stats):
+        self.stats = stats
         self.port = port
         self.fixed = host is not None           # --host given: never search
         self.addr = (host, port) if host else None
@@ -261,23 +280,31 @@ class CarLink:
                 log(f"found the car at {src[0]}")
             if src[0] == self.addr[0]:
                 self.last_pong = time.monotonic()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    self.stats.pong(int(parts[1]))
         elif kind == "ACK" and len(parts) >= 2 and parts[1].isdigit():
             with self.lock:
                 item = self.pending.pop(int(parts[1]), None)
             if item:
                 ms = (time.monotonic() - item[3]) * 1000
                 log(f"  ack {parts[1]} ({ms:.0f} ms, try {item[1]})")
+                self.stats.acked(int(parts[1]), ms, item[1])
         elif kind == "STATE" and len(parts) >= 2:
-            self.state = parts[1]
             log(f"CAR {line}")
+            self._set_state(parts[1])
         elif kind == "STATUS":       # every 500 ms, too chatty to print
             for p in parts[1:]:
                 if p.startswith("state="):
-                    self.state = p[6:]
+                    self._set_state(p[6:])
         elif kind == "ERR":
             log(f"CAR {line}")
         else:
             log(f"CAR ? {line}")
+
+    def _set_state(self, s):
+        if s != self.state:
+            old, self.state = self.state, s
+            self.stats.car_state(old, s)
 
     def _loop(self):
         next_ping = next_find = next_sweep = 0.0
@@ -308,7 +335,10 @@ class CarLink:
                 searching_logged = False
 
             if now >= next_ping:
-                self._raw_send(f"PING {self._next_seq()}")
+                seq = self._next_seq()
+                if self.addr is not None:
+                    self.stats.ping_sent(seq)
+                self._raw_send(f"PING {seq}")
                 next_ping = now + self.PING_S
 
             with self.lock:
@@ -318,10 +348,12 @@ class CarLink:
                     if item[1] >= self.MAX_TRIES:
                         del self.pending[seq]
                         log(f"  NO ACK for '{item[0]}' after {self.MAX_TRIES} tries")
+                        self.stats.no_ack(seq)
                         continue
                     item[1] += 1
                     item[2] = now + self.RESEND_S
                     self._raw_send(item[0])
+                    self.stats.retry()
 
             if self.last_pong == 0.0 and not self.hinted and now - self.started > 5.0:
                 self.hinted = True
@@ -330,11 +362,294 @@ class CarLink:
             if up != self.link_up:
                 self.link_up = up
                 log("LINK UP" if up else "LINK DOWN (car off or out of hotspot range?)")
+                self.stats.link(up, self.addr[0] if self.addr else "")
 
     def close(self):
         self.running = False
         self.thread.join(timeout=1)
         self.sock.close()
+
+
+# ---------------------------------------------------------------- stats + leaderboard
+
+class Stats:
+    """Everything the web pages show. Written by the main loop and the link
+    thread, read by the web server thread, so one lock around all of it.
+
+    A run starts when the car leaves LISTEN for IDLE ("go car" accepted) and
+    ends at WON. A button reset (back to INERT/LISTEN) throws the run away.
+    """
+    LOST_AFTER_S = 1.0        # a ping with no PONG after this long counts as lost
+
+    def __init__(self, mode, thresholds):
+        self.lock = threading.Lock()
+        self.mode = mode                       # "car" or "offline"
+        self.thresholds = thresholds           # {"all", "forward"}: drawn on the confidence chart
+        self.on_win = None                     # called (outside the lock) when a run ends at WON
+        self.counts = dict(sent=0, page=0, acked=0, retries=0, no_ack=0, low=0, rejected=0, ignored=0)
+        self.events = deque(maxlen=40)         # recognition log, newest last
+        self.n_events = 0
+        self.ack_ms = deque(maxlen=30)
+        self.early_acks = {}                   # seq -> ack text, for an ACK faster than the event
+        self.pings = OrderedDict()             # seq -> [sent time, rtt ms or None]
+        self.level_db = -90.0
+        self.heard = ""
+        self.state = "?"
+        self.link_up = False
+        self.car_addr = ""
+        self.run = None                        # {"t0", "cmds"} while a run is on
+        self.last_run = None                   # {"time_s", "cmds", "id"} of the last finished run
+        self.board = self._load_board()
+
+    # ---- leaderboard file
+    @staticmethod
+    def _load_board():
+        try:
+            with open(LEADERBOARD_FILE, encoding="utf-8") as f:
+                board = json.load(f)
+            return board if isinstance(board, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def _save_board(self):
+        try:
+            with open(LEADERBOARD_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.board, f, indent=1)
+        except OSError as e:
+            log(f"could not save the leaderboard: {e}")
+
+    def set_name(self, entry_id, name):
+        name = "".join(ch for ch in str(name) if ch.isprintable()).strip()[:16]
+        with self.lock:
+            for e in self.board:
+                if e["id"] == entry_id:
+                    e["name"] = name
+                    self._save_board()
+                    return True
+        return False
+
+    # ---- called by the link thread
+    def car_state(self, old, new):
+        won = False
+        with self.lock:
+            self.state = new
+            if old == "LISTEN" and new == "IDLE":
+                self.run = {"t0": time.monotonic(), "cmds": 0}
+                self.last_run = None
+            elif self.run and new == "WON":
+                t = time.monotonic() - self.run["t0"]
+                entry = {"id": max((e["id"] for e in self.board), default=0) + 1, "name": "",
+                         "time_s": round(t, 2), "cmds": self.run["cmds"],
+                         "date": time.strftime("%Y-%m-%d %H:%M")}
+                self.board.append(entry)
+                self._save_board()
+                self.last_run = {"time_s": entry["time_s"], "cmds": entry["cmds"], "id": entry["id"]}
+                self.run = None
+                won = True
+            elif self.run and new in ("INERT", "LISTEN"):
+                self.run = None
+        if won:
+            log(f"RUN FINISHED in {self.last_run['time_s']:.1f} s with {self.last_run['cmds']} commands")
+            if self.on_win:
+                self.on_win()
+
+    def link(self, up, addr):
+        with self.lock:
+            self.link_up, self.car_addr = up, addr
+
+    def ping_sent(self, seq):
+        with self.lock:
+            self.pings[seq] = [time.monotonic(), None]
+            while len(self.pings) > 150:
+                self.pings.popitem(last=False)
+
+    def pong(self, seq):
+        with self.lock:
+            p = self.pings.get(seq)
+            if p and p[1] is None:
+                p[1] = (time.monotonic() - p[0]) * 1000
+
+    def _ack_text(self, seq, text):
+        for e in self.events:
+            if e["seq"] == seq:
+                e["ack"] = text
+                return
+        if len(self.early_acks) > 50:    # ACKs for events already scrolled out
+            self.early_acks.clear()
+        self.early_acks[seq] = text      # ACK beat the main loop's event() call
+
+    def acked(self, seq, ms, tries):
+        with self.lock:
+            self.counts["acked"] += 1
+            self.ack_ms.append(ms)
+            self._ack_text(seq, f"{ms:.0f} ms" + (f" (try {tries})" if tries > 1 else ""))
+
+    def no_ack(self, seq):
+        with self.lock:
+            self.counts["no_ack"] += 1
+            self._ack_text(seq, "no ACK")
+
+    def retry(self):
+        with self.lock:
+            self.counts["retries"] += 1
+
+    # ---- called by the main loop
+    def level(self, rms):
+        db = 20 * math.log10(max(rms, 1.0) / 32768)
+        with self.lock:   # fast attack, slow release, like a VU meter
+            self.level_db = db if db > self.level_db else max(db, self.level_db - 6)
+
+    def heard_text(self, text):
+        with self.lock:
+            self.heard = text
+
+    def event(self, cmd, conf, result, detail="", seq=None):
+        """result: sent | page | low | rejected | ignored"""
+        with self.lock:
+            self.n_events += 1
+            if result in self.counts:
+                self.counts[result] += 1
+            if result == "sent" and self.run and cmd in ("forward", "left", "right", "stop"):
+                self.run["cmds"] += 1
+            self.events.append({"id": self.n_events, "time": time.strftime("%H:%M:%S"),
+                                "cmd": cmd, "conf": round(conf, 2), "result": result,
+                                "detail": detail, "seq": seq, "ack": self.early_acks.pop(seq, None)})
+
+    def snapshot(self):
+        now = time.monotonic()
+        with self.lock:
+            done = [p for p in self.pings.values() if p[1] is not None or now - p[0] > self.LOST_AFTER_S]
+            lost = sum(1 for p in done if p[1] is None)
+            rtts = [round(p[1], 1) if p[1] is not None else None for p in done[-100:]]
+            board = sorted(self.board, key=lambda e: e["time_s"])
+            last = dict(self.last_run) if self.last_run else None
+            if last:
+                last["name"] = next((e["name"] for e in self.board if e["id"] == last["id"]), "")
+            return {
+                "mode": self.mode,
+                "thresholds": self.thresholds,
+                "state": self.state,
+                "link": {"up": self.link_up, "addr": self.car_addr,
+                         "rtt": next((r for r in reversed(rtts) if r is not None), None),
+                         "loss": round(100 * lost / len(done), 1) if done else None,
+                         "rtts": rtts},
+                "mic_db": round(self.level_db, 1),
+                "heard": self.heard,
+                "counts": dict(self.counts),
+                "ack_avg": round(sum(self.ack_ms) / len(self.ack_ms)) if self.ack_ms else None,
+                "events": list(self.events),
+                "run": ({"active": True, "elapsed": now - self.run["t0"], "cmds": self.run["cmds"]}
+                        if self.run else {"active": False}),
+                "last_run": last,
+                "board": board[:10],
+                "rank": (next(i for i, e in enumerate(board, 1) if e["id"] == self.last_run["id"])
+                         if self.last_run else None),
+            }
+
+
+# ---------------------------------------------------------------- pop-up pages
+
+def find_app_browser():
+    """Edge or Chrome, which can open a page as its own window (--app) with no tabs or address bar."""
+    candidates = [
+        r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+        r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
+        r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+        r"%LocalAppData%\Google\Chrome\Application\chrome.exe",
+    ]
+    for c in candidates:
+        p = os.path.expandvars(c)
+        if os.path.isfile(p):
+            return p
+    for name in ("msedge", "google-chrome", "chromium", "chrome"):
+        p = shutil.which(name)
+        if p:
+            return p
+    return None
+
+
+class WebPages:
+    """Serves web/ on localhost and pops the pages up as windows.
+
+    Each pop-up gets a window number. A page asks for /api/state every few
+    hundred ms and closes itself when a newer window of the same page exists,
+    so saying "dashboard" twice gives one fresh window in front, not two.
+    """
+    FILES = {"/help": "help.html", "/dashboard": "dashboard.html",
+             "/style.css": "style.css", "/common.js": "common.js"}
+    SIZES = {"help": "1180,860", "dashboard": "1320,900"}
+    TYPES = {".html": "text/html", ".css": "text/css", ".js": "application/javascript"}
+
+    def __init__(self, stats, port):
+        self.stats = stats
+        self.port = port
+        self.windows = {"help": 0, "dashboard": 0}
+        self.last_popup = {}
+        self.browser = find_app_browser()
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def url(self, page):
+        return f"http://127.0.0.1:{self.port}/{page}"
+
+    def show(self, page):
+        now = time.monotonic()
+        if now - self.last_popup.get(page, 0.0) < 2.0:
+            return                      # said twice in a row
+        self.last_popup[page] = now
+        self.windows[page] += 1
+        url = f"{self.url(page)}?w={self.windows[page]}"
+        if self.browser:
+            subprocess.Popen([self.browser, f"--app={url}", f"--window-size={self.SIZES[page]}"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            webbrowser.open_new(url)
+
+    def _handler(self):
+        web = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):    # keep the console for the recognizer
+                pass
+
+            def _send(self, code, body, ctype):
+                self.send_response(code)
+                self.send_header("Content-Type", ctype + "; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                path = self.path.split("?")[0]
+                if path == "/":
+                    path = "/help"
+                if path == "/api/state":
+                    snap = web.stats.snapshot()
+                    snap["windows"] = dict(web.windows)
+                    self._send(200, json.dumps(snap).encode(), "application/json")
+                    return
+                name = web.FILES.get(path)
+                if name is None:
+                    self._send(404, b"not found", "text/plain")
+                    return
+                with open(os.path.join(WEB_DIR, name), "rb") as f:
+                    self._send(200, f.read(), web.TYPES[os.path.splitext(name)[1]])
+
+            def do_POST(self):
+                if self.path != "/api/name":
+                    self._send(404, b"not found", "text/plain")
+                    return
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    body = json.loads(self.rfile.read(min(n, 1000)))
+                    ok = web.stats.set_name(int(body["id"]), body["name"])
+                except (ValueError, KeyError, TypeError):
+                    ok = False
+                self._send(200 if ok else 400, b"{}", "application/json")
+
+        return Handler
 
 
 # ---------------------------------------------------------------- main
@@ -421,6 +736,8 @@ def main():
     ap.add_argument("--offline", action="store_true", help="recognition only, don't talk to the car")
     ap.add_argument("--level", action="store_true", help="print the mic level every second")
     ap.add_argument("--wav", help="feed a 16-bit mono .wav file instead of the mic (for testing)")
+    ap.add_argument("--web-port", type=int, default=8765, help="local port of the tutorial/dashboard pages")
+    ap.add_argument("--no-web", action="store_true", help="no pages, no pop-ups")
     args = ap.parse_args()
 
     if args.list_mics:
@@ -435,13 +752,25 @@ def main():
         stream, rate = open_stream(args.mic, audio_q)
         mic_name = sd.query_devices(args.mic if args.mic is not None else sd.default.device[0])["name"]
     rec = Recognizer(args.model, rate)
-    link = None if args.offline else CarLink(args.host, args.port)
+    stats = Stats("offline" if args.offline else "car",
+                  {"all": args.threshold, "forward": args.forward_threshold})
+    web = None
+    if not args.no_web:
+        try:
+            web = WebPages(stats, args.web_port)
+            stats.on_win = lambda: web.show("help")    # show the time and the leaderboard
+        except OSError as e:
+            log(f"pages off: port {args.web_port} busy ({e}); try --web-port")
+    link = None if args.offline else CarLink(args.host, args.port, stats)
 
     where = "offline" if args.offline else (f"car at {args.host}:{args.port}" if args.host
                                              else f"car: searching the hotspot, port {args.port}")
     log(f"mic: {mic_name} @ {rate} Hz, threshold {args.threshold:.2f} "
         f"(forward {args.forward_threshold:.2f}), {where}")
     log("say: go car / forward / left / right / stop   (ctrl+c to quit)")
+    if web:
+        log(f'say "tutorial" for how to play + leaderboard ({web.url("help")}), '
+            f'"dashboard" for live stats ({web.url("dashboard")})')
 
     stop_sent = False         # stop already sent from a partial in this utterance
     last_sent = ("", 0.0)
@@ -460,11 +789,18 @@ def main():
             return
         last_sent = (cmd, now)
         score = int(round(conf * 100))
-        if link is None:
+        if cmd in LOCAL_PAGES:              # laptop-only: pop up the page, the car never sees it
+            log(f"  >>> {cmd.upper()} ({score}%) [{how}] opens the {LOCAL_PAGES[cmd]} page")
+            stats.event(cmd, conf, "page", "opened the page" if web else "pages are off")
+            if web:
+                web.show(LOCAL_PAGES[cmd])
+        elif link is None:
             log(f"  >>> {cmd.upper()} ({score}%) [{how}]")
+            stats.event(cmd, conf, "sent", how)
         else:
             seq = link.send_reliable(f"CMD {cmd} {score}")
             log(f"  >>> {cmd.upper()} ({score}%) [{how}] seq {seq}")
+            stats.event(cmd, conf, "sent", how, seq)
 
     try:
         with stream:
@@ -473,8 +809,11 @@ def main():
                 if data is None:            # end of --wav file
                     time.sleep(0.6)         # let the last ACKs arrive
                     break
+                rms = rms_level(data) if (args.level or web) else 0.0
+                if web:
+                    stats.level(rms)
                 if args.level:
-                    level_peak = max(level_peak, rms_level(data))
+                    level_peak = max(level_peak, rms)
                     if time.monotonic() >= next_level:
                         bar = "#" * min(50, int(level_peak / 200))
                         log(f"level {level_peak:6.0f} {bar}")
@@ -486,6 +825,7 @@ def main():
                     _, cmds, text = out
                     desc = ", ".join(f"{c['cmd']} {c['conf']:.2f}" for c in cmds)
                     log(f'heard "{text}" -> {desc}')
+                    stats.heard_text(text)
                     # commands are said on their own. If other speech ([unk]) is in
                     # the same utterance it's probably conversation ("...right now...").
                     in_sentence = any(c["cmd"] == "unknown" for c in cmds)
@@ -503,6 +843,7 @@ def main():
                         # stop is still allowed in a sentence: a false stop is harmless, a missed one isn't
                         if in_sentence and c["cmd"] != "stop":
                             log(f"  ignored {c['cmd']}: said inside other speech")
+                            stats.event(c["cmd"], c["conf"], "ignored", "inside other speech")
                             continue
                         if c["cmd"] == "stop" and stop_sent:
                             stop_sent = False          # already sent from the partial
@@ -510,6 +851,7 @@ def main():
                         need = args.forward_threshold if c["cmd"] == "forward" else args.threshold
                         if c["conf"] < need:
                             log(f"  ignored {c['cmd']} (conf {c['conf']:.2f} < {need:.2f})")
+                            stats.event(c["cmd"], c["conf"], "low", f"below {need:.2f}")
                             continue
                         # stop is never held back for confirmation: the free recognizer
                         # sometimes hears a real "stop" as "top", and a missed stop is
@@ -542,6 +884,7 @@ def main():
                         log("  ignored: noise, no words heard")
                     else:
                         log(f'  rejected {c["cmd"]}: full transcript heard "{heard}"')
+                        stats.event(c["cmd"], c["conf"], "rejected", f'full transcript: "{heard}"')
                         if c["cmd"] == "go_car" and car_listening():
                             send("unknown", 1.0, "wrong phrase")   # e.g. "go far": 3 beeps
     except KeyboardInterrupt:

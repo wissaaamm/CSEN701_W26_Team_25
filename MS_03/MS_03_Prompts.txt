@@ -69,3 +69,9 @@ also remove any unused code that we dont need for this milestone please. add thi
 [2026-12-14] ok so drive just sets the motors?
 
 [2026-12-14] and when a limit switch is added, and irq comes and sets motors to 0 and then puts in suopervisor queue the state?\
+
+[2026-12-15] this is the project pdf. i wanted to add a software thing to the project to wow the TAs. i was thinking when u say ?tutorial? or something it opens a tab with tutoruaks on how to play game. So lets do that but first lets brainstorm some other stuff that can also elvate the project (software only on pc)
+
+[2026-12-15] combine 1,2,4 but with diffrent words maybe? so that 1 and 4 are in the same page and stats in a diffrent page. maybe something like "help" shows 1 and 4 and "stats" shows 2. but i want to pop out when u say it and not give u a url that u have to open maybe? also the words help and stats can change if you thuink there is better words for it.
+
+[2026-12-15] commit this

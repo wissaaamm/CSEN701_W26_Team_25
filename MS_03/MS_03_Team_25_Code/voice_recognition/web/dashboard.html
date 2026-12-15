@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice Car · Live dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark">25</span>Voice Car <small>Live dashboard</small></div>
+  <div class="pills"><span id="statePill" class="pill"></span><span id="linkPill" class="pill"></span></div>
+</header>
+
+<main class="dash">
+  <div class="tiles">
+    <section class="panel tile">
+      <h2>Car state</h2>
+      <div class="state-big"><span id="stDot" class="dot"></span><span id="stShort" class="big">&ndash;</span></div>
+      <div id="stLabel" class="sub">&nbsp;</div>
+      <div id="stRun" class="sub">&nbsp;</div>
+    </section>
+    <section class="panel tile">
+      <h2>Wi-Fi link to the Pico W</h2>
+      <div class="big"><span id="rtt">&ndash;</span><small>ms round trip</small></div>
+      <div class="kv">
+        <span>Car address</span><span id="addr">&ndash;</span>
+        <span>Pings lost</span><span id="loss">&ndash;</span>
+      </div>
+    </section>
+    <section class="panel tile">
+      <h2>Commands to the car</h2>
+      <div class="big"><span id="sent">0</span><small>sent</small></div>
+      <div class="kv">
+        <span>Acknowledged</span><span id="acked">0</span>
+        <span>Average ACK time</span><span id="ackAvg">&ndash;</span>
+        <span>Resends / no ACK</span><span id="resends">0 / 0</span>
+      </div>
+    </section>
+    <section class="panel tile">
+      <h2>Speech recognition</h2>
+      <div class="big"><span id="accepted">0</span><small>accepted</small></div>
+      <div class="kv">
+        <span>Low confidence</span><span id="low">0</span>
+        <span>Failed the second check</span><span id="rejected">0</span>
+        <span>Inside a sentence</span><span id="ignored">0</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="row2">
+    <section class="panel">
+      <h2>Microphone <span id="db">&ndash; dB</span></h2>
+      <div class="meter"><div id="meterFill" class="fill"></div></div>
+      <div class="meter-scale"><span>&minus;60 dB</span><span>&minus;40</span><span>&minus;20</span><span>0 dB</span></div>
+      <div class="heard">
+        <h2>Last thing heard</h2>
+        <div id="heard" class="q empty">Nothing yet</div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Confidence of recent words <span>Vosk word confidence, last 40 words</span></h2>
+      <div id="confChart" class="chart"></div>
+      <div class="legend" id="confLegend"></div>
+    </section>
+  </div>
+
+  <div class="row3">
+    <section class="panel">
+      <h2>Wi-Fi round trip <span id="rttSummary">last 100 pings, one every 200 ms</span></h2>
+      <div id="rttChart" class="chart"></div>
+      <div class="legend">
+        <span class="item"><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="var(--blue)" stroke-width="2"/></svg>Round trip (ms)</span>
+        <span class="item"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="var(--red)" stroke-width="2"/></svg>Lost ping</span>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Recognition log <span>newest first</span></h2>
+      <div class="log">
+        <table>
+          <thead><tr><th>Time</th><th>Word</th><th>Confidence</th><th>Result</th><th>Why</th><th class="r">ACK</th></tr></thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="banner" class="banner"></div>
+
+<script src="/common.js"></script>
+<script>
+const SVGNS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+
+// marker shape per result, so the chart never relies on colour alone
+function marker(result, x, y) {
+  const c = RESULTS[result].color;
+  const ring = `stroke="var(--panel)" stroke-width="2"`;
+  switch (result) {
+    case "sent":     return `<circle cx="${x}" cy="${y}" r="5.5" fill="${c}" ${ring}/>`;
+    case "page":     return `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" rx="2" fill="${c}" ${ring}/>`;
+    case "low":      return `<path d="M${x - 6} ${y - 4}h12l-6 9z" fill="${c}" ${ring} stroke-linejoin="round"/>`;
+    case "rejected": return `<path d="M${x - 4.5} ${y - 4.5}l9 9M${x + 4.5} ${y - 4.5}l-9 9" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/>`;
+    default:         return `<circle cx="${x}" cy="${y}" r="4.5" fill="none" stroke="${c}" stroke-width="2"/>`;
+  }
+}
+
+$("confLegend").innerHTML = Object.keys(RESULTS).map(k =>
+  `<span class="item"><svg viewBox="-8 -8 16 16">${marker(k, 0, 0)}</svg>${RESULTS[k].label}</span>`).join("");
+
+// ---------------------------------------------------------------- tooltips
+function attachTooltip(container, hitTest) {
+  const tip = document.createElement("div");
+  tip.className = "tooltip";
+  container.appendChild(tip);
+  container.addEventListener("mousemove", ev => {
+    const r = container.getBoundingClientRect();
+    container._mouse = { x: ev.clientX - r.left, y: ev.clientY - r.top };
+    update();
+  });
+  container.addEventListener("mouseleave", () => { container._mouse = null; update(); });
+  function update() {
+    const m = container._mouse;
+    const hit = m && hitTest(m.x, m.y);
+    container.querySelectorAll(".crosshair").forEach(n => n.remove());
+    if (!hit) { tip.style.display = "none"; return; }
+    tip.innerHTML = hit.html;
+    tip.style.display = "block";
+    const w = tip.offsetWidth, cw = container.clientWidth;
+    tip.style.left = Math.min(Math.max(hit.x + 12, 0), cw - w) + "px";
+    tip.style.top = Math.max(hit.y - tip.offsetHeight - 10, 0) + "px";
+    if (hit.cross != null) {
+      const svg = container.querySelector("svg");
+      const l = document.createElementNS(SVGNS, "line");
+      l.setAttribute("class", "crosshair");
+      l.setAttribute("x1", hit.cross); l.setAttribute("x2", hit.cross);
+      l.setAttribute("y1", 8); l.setAttribute("y2", svg.getAttribute("height") - 24);
+      l.setAttribute("stroke", "var(--text-2)"); l.setAttribute("stroke-width", "1");
+      svg.appendChild(l);
+    }
+  }
+  container._updateTip = update;
+}
+
+// ---------------------------------------------------------------- confidence chart
+let confPoints = [];
+function drawConf(snap) {
+  const box = $("confChart");
+  const W = box.clientWidth, H = 260, L = 34, R = 96, T = 26, B = 24;
+  const evs = snap.events.filter(e => e.cmd !== "unknown").slice(-40);
+  const x = i => L + (evs.length <= 1 ? (W - L - R) / 2 : i * (W - L - R) / 39);
+  const y = v => T + (1 - v) * (H - T - B);
+  let s = `<svg width="${W}" height="${H}">`;
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+    s += `<line class="gridline" x1="${L}" x2="${W - R + 8}" y1="${y(v)}" y2="${y(v)}"/>`;
+    s += `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v.toFixed(2)}</text>`;
+  }
+  const th = snap.thresholds;
+  s += `<line class="thr" x1="${L}" x2="${W - R + 8}" y1="${y(th.all)}" y2="${y(th.all)}"/>`;
+  s += `<text class="thr-label" x="${W - R + 14}" y="${y(th.all) + 4}">min ${th.all.toFixed(2)}</text>`;
+  s += `<line class="thr" x1="${L}" x2="${W - R + 8}" y1="${y(th.forward)}" y2="${y(th.forward)}"/>`;
+  s += `<text class="thr-label" x="${W - R + 14}" y="${y(th.forward) + 4}">forward ${th.forward.toFixed(2)}</text>`;
+  s += `<text x="${L}" y="${H - 4}">older</text><text x="${W - R}" y="${H - 4}" text-anchor="end">newest</text>`;
+  confPoints = evs.map((e, i) => ({ e, x: x(i), y: y(e.conf) }));
+  for (const p of confPoints) s += marker(p.e.result, p.x, p.y);
+  if (confPoints.length) {   // label only the newest word
+    const p = confPoints[confPoints.length - 1];
+    s += `<text x="${p.x}" y="${p.y - 12}" text-anchor="middle" style="fill:var(--text);font-weight:600">${esc(CMD_NAMES[p.e.cmd] || p.e.cmd)}</text>`;
+  } else {
+    s += `<text class="empty-msg" x="${(W - R + L) / 2}" y="${H / 2}" text-anchor="middle">Say a command — each word shows up here</text>`;
+  }
+  s += `</svg>`;
+  const tip = box.querySelector(".tooltip");
+  box.innerHTML = s;
+  if (tip) box.appendChild(tip); else attachTooltip(box, confHit);
+  box._updateTip && box._updateTip();
+}
+function confHit(mx, my) {
+  let best = null, bd = 18 * 18;
+  for (const p of confPoints) {
+    const d = (p.x - mx) ** 2 + (p.y - my) ** 2;
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (!best) return null;
+  const e = best.e, r = RESULTS[e.result];
+  return { x: best.x, y: best.y, html:
+    `<b>${esc(CMD_NAMES[e.cmd] || e.cmd)} · ${e.conf.toFixed(2)}</b>${r.icon} ${r.label}<br><span class="muted">${e.time}${e.detail ? " · " + esc(e.detail) : ""}</span>` };
+}
+
+// ---------------------------------------------------------------- round-trip chart
+let rttGeom = null;
+function drawRtt(snap) {
+  const box = $("rttChart");
+  const W = box.clientWidth, H = 210, L = 40, R = 12, T = 10, B = 24;
+  const rtts = snap.link.rtts;
+  const max = Math.max(40, Math.ceil(Math.max(0, ...rtts.filter(v => v != null)) / 20) * 20);
+  const x = i => L + i * (W - L - R) / 99;
+  const y = v => T + (1 - v / max) * (H - T - B);
+  let s = `<svg width="${W}" height="${H}">`;
+  for (let k = 0; k <= 4; k++) {
+    const v = max * k / 4;
+    s += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`;
+    s += `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`;
+  }
+  s += `<text x="${L}" y="${H - 4}">20 s ago</text><text x="${W - R}" y="${H - 4}" text-anchor="end">now</text>`;
+  const off = 100 - rtts.length;   // keep "now" at the right edge
+  let d = "", pen = false;
+  rtts.forEach((v, i) => {
+    if (v == null) {
+      pen = false;
+      const xx = x(i + off), yy = H - B - 6;
+      s += `<path d="M${xx - 3.5} ${yy - 3.5}l7 7M${xx + 3.5} ${yy - 3.5}l-7 7" stroke="var(--red)" stroke-width="2" stroke-linecap="round"/>`;
+    } else {
+      d += `${pen ? "L" : "M"}${x(i + off).toFixed(1)} ${y(v).toFixed(1)}`;
+      pen = true;
+    }
+  });
+  if (d) s += `<path d="${d}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  if (!rtts.length) s += `<text class="empty-msg" x="${(W + L) / 2}" y="${H / 2}" text-anchor="middle">${snap.mode === "offline" ? "Offline mode: no car to ping" : "Waiting for the car…"}</text>`;
+  s += `</svg>`;
+  rttGeom = { rtts, off, x, y, L, W, R, n: rtts.length };
+  const tip = box.querySelector(".tooltip");
+  box.innerHTML = s;
+  if (tip) box.appendChild(tip); else attachTooltip(box, rttHit);
+  box._updateTip && box._updateTip();
+}
+function rttHit(mx) {
+  const g = rttGeom;
+  if (!g || !g.n || mx < g.L || mx > g.W - g.R) return null;
+  const i = Math.round((mx - g.L) / (g.W - g.L - g.R) * 99) - g.off;
+  if (i < 0 || i >= g.n) return null;
+  const v = g.rtts[i], ago = ((g.n - 1 - i) * 0.2).toFixed(1);
+  return { x: g.x(i + g.off), y: v == null ? 40 : g.y(v), cross: g.x(i + g.off),
+           html: v == null ? `<b class="c-red">✕ Lost</b><span class="muted">${ago} s ago</span>`
+                           : `<b>${v.toFixed(1)} ms</b><span class="muted">${ago} s ago</span>` };
+}
+
+// ---------------------------------------------------------------- page
+function render(snap) {
+  renderPills(snap);
+  const st = stateInfo(snap);
+  $("stDot").className = `dot on bg-${st.color} c-${st.color}`;
+  $("stShort").textContent = st.short;
+  $("stLabel").textContent = st.label;
+  $("stRun").textContent = snap.run.active ? `Run clock ${fmtTime(snap.run.elapsed)} · ${snap.run.cmds} commands`
+                          : snap.last_run ? `Last run ${fmtTime(snap.last_run.time_s)} · ${snap.last_run.cmds} commands` : " ";
+
+  const lk = snap.link;
+  $("rtt").textContent = lk.up && lk.rtt != null ? Math.round(lk.rtt) : "–";
+  $("addr").textContent = snap.mode === "offline" ? "offline" : (lk.addr || "searching…");
+  $("loss").textContent = lk.loss == null ? "–" : lk.loss.toFixed(1) + " %";
+  const good = lk.rtts.filter(v => v != null);
+  $("rttSummary").textContent = good.length
+    ? `avg ${(good.reduce((a, b) => a + b, 0) / good.length).toFixed(0)} ms · max ${Math.max(...good).toFixed(0)} ms · ${lk.loss.toFixed(1)} % lost`
+    : "last 100 pings, one every 200 ms";
+
+  const c = snap.counts;
+  $("sent").textContent = c.sent;
+  $("acked").textContent = c.acked;
+  $("ackAvg").textContent = snap.ack_avg == null ? "–" : snap.ack_avg + " ms";
+  $("resends").textContent = `${c.retries} / ${c.no_ack}`;
+  $("accepted").textContent = c.sent + c.page;
+  $("low").textContent = c.low;
+  $("rejected").textContent = c.rejected;
+  $("ignored").textContent = c.ignored;
+
+  const pct = Math.max(0, Math.min(1, (snap.mic_db + 60) / 60));
+  $("meterFill").style.width = (pct * 100).toFixed(1) + "%";
+  $("db").textContent = snap.mic_db.toFixed(0) + " dB";
+  const h = $("heard");
+  h.textContent = snap.heard ? `“${snap.heard.replace(/\[unk\]/g, "…")}”` : "Nothing yet";
+  h.classList.toggle("empty", !snap.heard);
+
+  drawConf(snap);
+  drawRtt(snap);
+
+  $("logBody").innerHTML = [...snap.events].reverse().map(e => {
+    const r = RESULTS[e.result];
+    const conf = e.cmd === "unknown" ? "" :
+      `<span class="confbar"><span style="width:${(e.conf * 100).toFixed(0)}%"></span></span><span class="num">${e.conf.toFixed(2)}</span>`;
+    return `<tr>
+      <td class="num muted">${e.time}</td>
+      <td class="cmdname">${esc(CMD_NAMES[e.cmd] || e.cmd)}</td>
+      <td>${conf}</td>
+      <td><span class="badge"><i style="color:${r.color}">${r.icon}</i>${r.label}</span></td>
+      <td class="detail" title="${esc(e.detail)}">${esc(e.detail)}</td>
+      <td class="r num muted">${e.ack ? esc(e.ack) : (e.seq ? "…" : "")}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:24px">No words yet</td></tr>`;
+}
+
+startPolling("dashboard", 200, render);
+</script>
+</body>
+</html>

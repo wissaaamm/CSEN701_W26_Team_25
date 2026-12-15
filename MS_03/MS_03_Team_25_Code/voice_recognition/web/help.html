@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice Car · How to play</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark">25</span>Voice Car <small>How to play</small></div>
+  <div class="pills"><span id="statePill" class="pill"></span><span id="linkPill" class="pill"></span></div>
+</header>
+
+<main class="help-grid">
+  <section>
+    <h1>Drive the car through the maze with your voice</h1>
+    <p class="lede">Say one word at a time. This page follows along: the step you are on lights up.</p>
+
+    <ol class="steps">
+      <li class="step" data-step="1" style="--accent: var(--yellow)">
+        <div class="n">1</div>
+        <div>
+          <h3>Press the start button<span class="now">You are here</span></h3>
+          <p>The LED turns <b class="c-yellow">yellow</b>: the car is listening. You have <b>5 seconds</b> for the next step.</p>
+        </div>
+      </li>
+      <li class="step" data-step="2" style="--accent: var(--yellow)">
+        <div class="n">2</div>
+        <div>
+          <h3>Say &ldquo;Go Car&rdquo;<span class="now">You are here</span></h3>
+          <p>The LED turns <b class="c-green">green</b>: you are in control.
+             A wrong phrase gives <b>three short beeps</b>; just say it again.
+             Say nothing for 5 seconds and the car beeps and goes back to sleep: press the button again.</p>
+        </div>
+      </li>
+      <li class="step" data-step="3" style="--accent: var(--green)">
+        <div class="n">3</div>
+        <div>
+          <h3>Steer with four words<span class="now">You are here</span></h3>
+          <div class="cmds">
+            <div class="cmd" id="cmd-forward">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5"/><path d="M6 11l6-6 6 6"/></svg>
+              <div class="word">FORWARD</div>
+              <div class="what">Drives straight until you say Stop</div>
+            </div>
+            <div class="cmd" id="cmd-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-7a4 4 0 0 0-4-4H5"/><path d="M9 5L5 9l4 4"/></svg>
+              <div class="word">LEFT</div>
+              <div class="what">Turns 90&deg; left, then stops by itself</div>
+            </div>
+            <div class="cmd" id="cmd-right">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20v-7a4 4 0 0 1 4-4h7"/><path d="M15 5l4 4-4 4"/></svg>
+              <div class="word">RIGHT</div>
+              <div class="what">Turns 90&deg; right, then stops by itself</div>
+            </div>
+            <div class="cmd stop" id="cmd-stop">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
+              <div class="word">STOP</div>
+              <div class="what">Stops all motors at once</div>
+            </div>
+          </div>
+          <p class="rule">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l10 18H2z" stroke-linejoin="round"/><path d="M12 10v5M12 18v.01"/></svg>
+            <span>While the car moves it only listens for <b>Stop</b>. Stop first, then give the next command.</span>
+          </p>
+        </div>
+      </li>
+      <li class="step" data-step="4" style="--accent: var(--blue)">
+        <div class="n">4</div>
+        <div>
+          <h3>Hit the switch at the end of the maze<span class="now">You did it</span></h3>
+          <p>The motors stop, the LED turns <b class="c-blue">blue</b> and the reward box drops your prize. Your time goes on the leaderboard.</p>
+        </div>
+      </li>
+    </ol>
+
+    <div class="legend-grid">
+      <span class="item"><span class="led off"></span>Off: press the button</span>
+      <span class="item"><span class="led bg-yellow"></span>Yellow: say &ldquo;Go Car&rdquo;</span>
+      <span class="item"><span class="led bg-green"></span>Green: your command</span>
+      <span class="item"><span class="led bg-blue"></span>Blue: you won</span>
+      <span class="item"><span class="beep">&bull;&bull;&bull;</span>3 beeps: not understood</span>
+    </div>
+
+    <div class="tips">
+      <div class="tip"><b>Speak clearly</b>Face the laptop and say the word on its own, with a short pause after it.</div>
+      <div class="tip"><b>Start over any time</b>Press the button on the car: the motors stop and the game resets.</div>
+      <div class="tip"><b>Live stats</b>Say &ldquo;dashboard&rdquo; to see what the AI hears and the Wi-Fi link.</div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>Current run</h2>
+      <div id="timer" class="timer idle">0:00.0</div>
+      <div class="run-meta"><span id="runCmds" class="num">0</span> commands &middot; <span id="runNote">The clock starts when the car hears &ldquo;Go Car&rdquo;</span></div>
+      <div id="result" class="result"></div>
+    </section>
+
+    <section class="panel board">
+      <h2>Leaderboard <span>fastest runs</span></h2>
+      <table>
+        <thead><tr><th>#</th><th>Name</th><th class="r">Time</th><th class="r">Cmds</th></tr></thead>
+        <tbody id="boardBody"></tbody>
+      </table>
+      <form id="nameForm" class="name-form" autocomplete="off">
+        <input id="nameInput" maxlength="16" placeholder="Your name for the board">
+        <button type="submit">Save</button>
+      </form>
+    </section>
+  </aside>
+</main>
+
+<div id="banner" class="banner"></div>
+
+<script src="/common.js"></script>
+<script>
+const STEP_OF = { INERT: 1, LISTEN: 2, IDLE: 3, FORWARD: 3, TURNING: 3, WON: 4 };
+let timerBase = null;   // { elapsed, at } while a run is on
+let lastRun = null;
+let namedId = null;     // last run we already showed the name form for
+
+function render(snap) {
+  renderPills(snap);
+  const connected = snap.mode === "offline" || snap.link.up;
+  const step = connected ? (STEP_OF[snap.state] || 0) : 0;
+  document.querySelectorAll(".step").forEach(li => {
+    const n = Number(li.dataset.step);
+    li.classList.toggle("active", n === step);
+    li.classList.toggle("done", step > 0 && n < step);
+  });
+
+  // which command card is live: forward while driving, the last turn word while turning
+  let live = null;
+  if (snap.state === "FORWARD") live = "forward";
+  else if (snap.state === "TURNING") {
+    const t = [...snap.events].reverse().find(e => e.result === "sent" && (e.cmd === "left" || e.cmd === "right"));
+    live = t ? t.cmd : null;
+  }
+  ["forward", "left", "right", "stop"].forEach(c =>
+    document.getElementById("cmd-" + c).classList.toggle("live", c === live));
+
+  // run clock
+  const timer = document.getElementById("timer");
+  const note = document.getElementById("runNote");
+  const result = document.getElementById("result");
+  lastRun = snap.last_run;
+  if (snap.run.active) {
+    timerBase = { elapsed: snap.run.elapsed, at: performance.now() };
+    timer.className = "timer running";
+    document.getElementById("runCmds").textContent = snap.run.cmds;
+    note.textContent = "Run in progress";
+    result.classList.remove("show");
+  } else {
+    timerBase = null;
+    if (lastRun) {
+      timer.className = "timer won";
+      timer.textContent = fmtTime(lastRun.time_s);
+      document.getElementById("runCmds").textContent = lastRun.cmds;
+      note.textContent = "Finished";
+      result.innerHTML = `Finished in <b>${fmtTime(lastRun.time_s)}</b> — <b>#${snap.rank}</b> on the leaderboard.`;
+      result.classList.add("show");
+    } else {
+      timer.className = "timer idle";
+      timer.textContent = "0:00.0";
+      document.getElementById("runCmds").textContent = "0";
+      note.textContent = "The clock starts when the car hears “Go Car”";
+      result.classList.remove("show");
+    }
+  }
+
+  // leaderboard
+  const body = document.getElementById("boardBody");
+  if (!snap.board.length) {
+    body.innerHTML = `<tr><td colspan="4" class="empty">No finished runs yet. Be the first!</td></tr>`;
+  } else {
+    body.innerHTML = snap.board.map((e, i) => `
+      <tr class="${lastRun && e.id === lastRun.id ? "new" : ""}">
+        <td class="rank">${i + 1}</td>
+        <td>${e.name ? esc(e.name) : '<span class="muted">Player ' + e.id + "</span>"}</td>
+        <td class="r num mono">${fmtTime(e.time_s)}</td>
+        <td class="r num">${e.cmds}</td>
+      </tr>`).join("");
+  }
+
+  // name form for a fresh, unnamed finish
+  const form = document.getElementById("nameForm");
+  const wantsName = lastRun && !lastRun.name;
+  if (wantsName && namedId !== lastRun.id) {
+    namedId = lastRun.id;
+    form.classList.add("show");
+    document.getElementById("nameInput").value = "";
+    document.getElementById("nameInput").focus();
+  } else if (!wantsName) {
+    form.classList.remove("show");
+  }
+}
+
+document.getElementById("nameForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const name = document.getElementById("nameInput").value.trim();
+  if (!name || !lastRun) return;
+  await fetch("/api/name", { method: "POST", body: JSON.stringify({ id: lastRun.id, name }) });
+  document.getElementById("nameForm").classList.remove("show");
+});
+
+function animate() {
+  if (timerBase) {
+    const s = timerBase.elapsed + (performance.now() - timerBase.at) / 1000;
+    document.getElementById("timer").textContent = fmtTime(s);
+  }
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+startPolling("help", 300, render);
+</script>
+</body>
+</html>

@@ -33,6 +33,22 @@ Connect the laptop to the **same phone hotspot** as the car, then:
 | `--forward-threshold 0.50` | minimum confidence for "forward" only (it scores lower than the other words) |
 | `--level` | print the mic level every second (to check the mic works) |
 | `--wav file.wav` | use a 16-bit mono WAV file instead of the mic (for testing) |
+| `--web-port 8765` | local port of the pop-up pages |
+| `--no-web` | no pop-up pages |
+
+## Pop-up pages ("tutorial" and "dashboard")
+
+Two extra words are handled on the laptop and never sent to the car. Each one opens its page as a separate window (Edge or Chrome app window; any other browser gets a new tab). Saying the word again replaces the window instead of opening another one.
+
+| Say | Page | Shows |
+|---|---|---|
+| **"tutorial"** | `http://127.0.0.1:8765/help` | How to play. The step the player is on lights up from the car's live state, and so does the command card while the car drives or turns. Also the run clock (from "go car" to the limit switch) and the **leaderboard** of the fastest runs |
+| **"dashboard"** | `http://127.0.0.1:8765/dashboard` | Live stats: car state, WiFi round trip + lost pings (the MS3 "stable WiFi" check), commands sent/ACKed/resent, mic level, last thing heard, a confidence chart with the thresholds, and a log of every word and what happened to it |
+
+- When a run ends on the limit switch, the tutorial page pops up by itself with the time and its place on the board. The player can type a name there.
+- The leaderboard is saved in `leaderboard.json` next to the script (git-ignored). Delete the file to clear it.
+- Why these words: "help" sounds like "left" (a mix-up would turn the car), and "stats" starts like "stop" (it could set off the fast stop). Both words are confirmed by the second recognizer, like the driving words.
+- The pages only use Python's standard library (`http.server`) and the files in `web/`. They need no internet and no extra packages.
 
 ## How a command is accepted
 

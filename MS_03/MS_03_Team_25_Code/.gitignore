@@ -6,3 +6,4 @@ docs/
 voice_recognition/models/
 voice_recognition/.venv/
 include/wifi_credentials.h
+voice_recognition/leaderboard.json
