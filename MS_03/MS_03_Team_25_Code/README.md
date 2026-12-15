@@ -62,7 +62,7 @@ Hold **BOOTSEL** on the Pico, plug in USB, and drag `voice_car.uf2` onto the `RP
 
 1. Turn on the phone hotspot, then power the car. The Pico W's own green LED turns on once it has joined the hotspot.
 2. Connect the laptop to the same hotspot and start the recogniser: `voice_recognition\.venv\Scripts\python voice_recognition\voice_bridge.py`. It prints `found the car at ...` and then `LINK UP`.
-3. Press the button on the car (LED yellow) and say "go car" (LED green). A wrong phrase, or no "go car" within 5 s, gives 3 beeps.
+3. Press the button on the car (LED yellow) and say "go car" (LED green). A wrong phrase, or no "go car" within 5 s, gives 3 beeps. (Secret words: "tutorial", "dashboard", "Domain Expansion")
 4. Drive: "forward" runs until "stop". "left"/"right" turn 90° and stop by themselves. Only "stop" is accepted while the car is moving.
 5. If the laptop link is lost for 1 s while the car is moving, the car stops by itself.
 6. Press the button again at any time to reset.
