@@ -12,14 +12,14 @@ constexpr unsigned PIN_MOTOR_IN3 = 4;
 constexpr unsigned PIN_MOTOR_IN4 = 5;
 
 // RGB LED
-constexpr unsigned PIN_RGB_R = 10;      // pwm 5A
-constexpr unsigned PIN_RGB_G = 11;      // pwm 5B
-constexpr unsigned PIN_RGB_B = 12;      // pwm 6A
+constexpr unsigned PIN_RGB_R = 11;      // pwm 5B
+constexpr unsigned PIN_RGB_G = 12;      // pwm 6A
+constexpr unsigned PIN_RGB_B = 13;      // pwm 6B
 
 constexpr unsigned PIN_BUTTON       = 14;
-constexpr unsigned PIN_LIMIT_SWITCH = 15;
+constexpr unsigned PIN_LIMIT_SWITCH = 27;   // ADC pin, used as plain digital input
 
-constexpr unsigned PIN_SERVO  = 16;     // pwm 0A
-constexpr unsigned PIN_BUZZER = 22;     // active buzzer, digital
+constexpr unsigned PIN_SERVO  = 21;     // pwm 2B (2A = GP20 must stay off pwm: 50 Hz slice)
+constexpr unsigned PIN_BUZZER = 15;     // active buzzer, digital
 
 #endif

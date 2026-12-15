@@ -8,7 +8,7 @@
 constexpr bool     RGB_LED_COMMON_ANODE = false;
 constexpr uint32_t RGB_PWM_FREQ_HZ = 5000;
 
-// Buzzer (active, + on GP22): wrong phrase / no "go car" = 3 short beeps
+// Buzzer (active, + on GP15): wrong phrase / no "go car" = 3 short beeps
 constexpr uint32_t BUZZER_ERROR_BEEPS  = 3;
 constexpr uint32_t BUZZER_ERROR_ON_MS  = 300;
 constexpr uint32_t BUZZER_ERROR_OFF_MS = 100;
