@@ -26,8 +26,10 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import urllib.parse
 import webbrowser
 from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -565,23 +567,30 @@ class Stats:
 _last_clip = None
 
 
-def play_secret_clip():
-    """Open a random clip from Secert_Folder in the default player (it starts playing
-    by itself). Never the same clip twice in a row. Returns its name, or None."""
-    global _last_clip
+def secret_clips():
     try:
-        clips = sorted(f for f in os.listdir(SECRET_DIR) if f.lower().endswith(SECRET_TYPES))
+        return sorted(f for f in os.listdir(SECRET_DIR) if f.lower().endswith(SECRET_TYPES))
     except OSError:
-        clips = []
+        return []
+
+
+def play_secret_clip(web):
+    """Play a random clip from Secert_Folder, never the same one twice in a row.
+    Full screen in its own browser window when there is one, else the default player.
+    Returns the clip's name, or None."""
+    global _last_clip
+    clips = secret_clips()
     if not clips:
         return None
     choices = [c for c in clips if c != _last_clip] or clips
     _last_clip = random.choice(choices)
-    path = os.path.join(SECRET_DIR, _last_clip)
-    if sys.platform == "win32":
-        os.startfile(path)
+    if web and web.browser:
+        web.show_clip(_last_clip)
+    elif sys.platform == "win32":
+        os.startfile(os.path.join(SECRET_DIR, _last_clip))
     else:
-        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path],
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open",
+                          os.path.join(SECRET_DIR, _last_clip)],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return _last_clip
 
@@ -607,6 +616,38 @@ def find_app_browser():
     return None
 
 
+def maximize_window(title_part, timeout_s=6.0):
+    """Windows only: maximize and raise the window whose title contains title_part
+    as soon as it shows up. (Edge ignores --start-maximized when it is already running.)"""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def collect(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, buf, 256)
+            if title_part in buf.value:
+                found.append(hwnd)
+        return True
+
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end:
+        found.clear()
+        user32.EnumWindows(collect, 0)
+        new = [h for h in found if not user32.IsZoomed(h)]   # an older window may already be maximized
+        if new:
+            for h in new:
+                user32.ShowWindow(h, 3)                      # SW_MAXIMIZE
+                user32.SetForegroundWindow(h)
+            return
+        time.sleep(0.1)
+
+
 class WebPages:
     """Serves web/ on localhost and pops the pages up as windows.
 
@@ -614,15 +655,23 @@ class WebPages:
     hundred ms and closes itself when a newer window of the same page exists,
     so saying "dashboard" twice gives one fresh window in front, not two.
     """
-    FILES = {"/help": "help.html", "/dashboard": "dashboard.html",
+    FILES = {"/help": "help.html", "/dashboard": "dashboard.html", "/clip": "clip.html",
              "/style.css": "style.css", "/common.js": "common.js"}
-    SIZES = {"help": "1180,860", "dashboard": "1320,900"}
-    TYPES = {".html": "text/html", ".css": "text/css", ".js": "application/javascript"}
+    TITLES = {"help": "Voice Car · How to play", "dashboard": "Voice Car · Live dashboard"}
+    TYPES = {".html": "text/html", ".css": "text/css", ".js": "application/javascript",
+             ".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
+             ".mov": "video/quicktime", ".avi": "video/x-msvideo",
+             ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4"}
+    # The clip window runs in its own browser profile, so it is a fresh browser
+    # process that takes these flags: full screen, and sound without a click first.
+    CLIP_PROFILE = os.path.join(tempfile.gettempdir(), "voicecar-clip-player")
+    CLIP_FLAGS = ["--no-first-run", "--no-default-browser-check",
+                  "--autoplay-policy=no-user-gesture-required", "--start-fullscreen"]
 
     def __init__(self, stats, port):
         self.stats = stats
         self.port = port
-        self.windows = {"help": 0, "dashboard": 0}
+        self.windows = {"help": 0, "dashboard": 0, "clip": 0}
         self.last_popup = {}
         self.browser = find_app_browser()
         self.server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
@@ -640,10 +689,18 @@ class WebPages:
         self.windows[page] += 1
         url = f"{self.url(page)}?w={self.windows[page]}"
         if self.browser:
-            subprocess.Popen([self.browser, f"--app={url}", f"--window-size={self.SIZES[page]}"],
+            subprocess.Popen([self.browser, f"--app={url}", "--start-maximized"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            threading.Thread(target=maximize_window, args=(self.TITLES[page],), daemon=True).start()
         else:
             webbrowser.open_new(url)
+
+    def show_clip(self, name):
+        """Full-screen window that plays the clip and closes itself at the end (or on Esc)."""
+        self.windows["clip"] += 1
+        url = f"{self.url('clip')}?w={self.windows['clip']}&name={urllib.parse.quote(name)}"
+        subprocess.Popen([self.browser, f"--user-data-dir={self.CLIP_PROFILE}", *self.CLIP_FLAGS,
+                          f"--app={url}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _handler(self):
         web = self
@@ -660,10 +717,59 @@ class WebPages:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _send_clip(self, name):
+                """A clip from Secert_Folder, with Range support (the video element seeks with it)."""
+                if name not in secret_clips():     # only plain names from the folder
+                    self._send(404, b"not found", "text/plain")
+                    return
+                path = os.path.join(SECRET_DIR, name)
+                size = os.path.getsize(path)
+                start, end = 0, size - 1
+                rng = self.headers.get("Range", "")
+                if rng.startswith("bytes="):
+                    a, _, b = rng[6:].split(",")[0].partition("-")
+                    try:
+                        if a:
+                            start, end = int(a), (int(b) if b else size - 1)
+                        else:
+                            start = max(size - int(b), 0)
+                    except ValueError:
+                        start, end = 0, size - 1
+                    end = min(end, size - 1)
+                    if start > end:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.end_headers()
+                        return
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                else:
+                    self.send_response(200)
+                self.send_header("Content-Type", web.TYPES.get(os.path.splitext(name)[1].lower(),
+                                                               "application/octet-stream"))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(end - start + 1))
+                self.end_headers()
+                try:
+                    with open(path, "rb") as f:
+                        f.seek(start)
+                        left = end - start + 1
+                        while left > 0:
+                            chunk = f.read(min(65536, left))
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                            left -= len(chunk)
+                except (ConnectionError, OSError):
+                    pass                            # the player closed the request early
+
             def do_GET(self):
                 path = self.path.split("?")[0]
                 if path == "/":
                     path = "/help"
+                if path.startswith("/secret/"):
+                    self._send_clip(urllib.parse.unquote(path[len("/secret/"):]))
+                    return
                 if path == "/api/state":
                     snap = web.stats.snapshot()
                     snap["windows"] = dict(web.windows)
@@ -829,7 +935,7 @@ def main():
         last_sent = (cmd, now)
         score = int(round(conf * 100))
         if cmd == SECRET_CMD:               # laptop-only easter egg
-            clip = play_secret_clip()
+            clip = play_secret_clip(web)
             log(f"  >>> DOMAIN EXPANSION ({score}%) [{how}] " + (f"playing {clip}" if clip else "no clips found"))
             stats.event(cmd, conf, "egg", clip or "no clips in Secert_Folder")
         elif cmd in LOCAL_PAGES:            # laptop-only: pop up the page, the car never sees it

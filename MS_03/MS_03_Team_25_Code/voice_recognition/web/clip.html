@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Domain Expansion</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  video { width: 100vw; height: 100vh; object-fit: contain; display: block; }
+</style>
+</head>
+<body>
+<video id="v" autoplay playsinline></video>
+<script>
+// Plays one clip full screen, then closes. Esc closes it early; a newer clip window replaces it.
+const q = new URLSearchParams(location.search);
+const myWindow = Number(q.get("w") || 0);
+const v = document.getElementById("v");
+v.src = "/secret/" + encodeURIComponent(q.get("name") || "");
+v.addEventListener("ended", () => window.close());
+v.addEventListener("error", () => window.close());
+document.addEventListener("keydown", e => { if (e.key === "Escape") window.close(); });
+
+setInterval(async () => {
+  try {
+    const snap = await (await fetch("/api/state", { cache: "no-store" })).json();
+    if (snap.windows.clip > myWindow) window.close();
+  } catch (e) {
+    window.close();   // voice_bridge.py stopped
+  }
+}, 500);
+</script>
+</body>
+</html>
