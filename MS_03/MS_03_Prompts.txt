@@ -81,3 +81,15 @@ also remove any unused code that we dont need for this milestone please. add thi
 [2026-12-16] ok another extra feature i wanna do thats a secret/easter egg is that when you "Domain expansion" it randomly plays 1 of the files in Secert_folder. it should play itwhen u say it and not prompt u to play it or anything
 
 [2026-12-16] is it possible for the tutorial and dashboard windows to be full screen sized when they appear? same for video
+
+[2026-12-16] how do i connect limit switch?
+
+[2026-12-16] can i make the limit switch on gp28 instead?
+
+[2026-12-16] We have a servo motor, and we want it to be allignewd 90 degres initially. Lets it be on the serial monitor that wee keep sending servco angles and it keeps adjusting the angle until we reach what we want.
+
+[2026-12-16] what is the command that sets the srevo to an angle
+
+[2026-12-16] make it so that the servo starts at angle 48 and rotates to 135 degeres when it goes off
+
+[2026-12-16] make it 5 seconds not 2
