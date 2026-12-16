@@ -106,7 +106,7 @@ function marker(result, x, y) {
   }
 }
 
-$("confLegend").innerHTML = Object.keys(RESULTS).map(k =>
+$("confLegend").innerHTML = Object.keys(RESULTS).filter(k => k !== "egg").map(k =>
   `<span class="item"><svg viewBox="-8 -8 16 16">${marker(k, 0, 0)}</svg>${RESULTS[k].label}</span>`).join("");
 
 // ---------------------------------------------------------------- tooltips

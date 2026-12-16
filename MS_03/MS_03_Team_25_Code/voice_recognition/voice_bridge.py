@@ -20,6 +20,7 @@ import json
 import math
 import os
 import queue
+import random
 import shutil
 import socket
 import struct
@@ -48,12 +49,18 @@ PHRASES = {
     "stop": "stop",
     "tutorial": "tutorial",
     "dashboard": "dashboard",
+    "domain expansion": "domain_expansion",
 }
 GRAMMAR = list(PHRASES) + ["[unk]"]
 
 # Laptop-only words: they open a page here and are never sent to the car.
 # Long words on purpose: "help" is close to "left", "stats" starts like "stop".
 LOCAL_PAGES = {"tutorial": "help", "dashboard": "dashboard"}
+
+# Easter egg, not mentioned anywhere on screen: "domain expansion" plays a random clip
+SECRET_CMD = "domain_expansion"
+SECRET_DIR = os.path.join(os.path.dirname(HERE), "Secert_Folder")
+SECRET_TYPES = (".mp4", ".mkv", ".mov", ".avi", ".webm", ".mp3", ".wav", ".m4a")
 
 # Words the full-vocabulary recognizer must hear for a command to be accepted.
 # The grammar recognizer forces sound-alikes onto commands (light -> right,
@@ -64,6 +71,7 @@ CONFIRM = {
     "right": {"right"},
     "tutorial": {"tutorial", "tutorials"},
     "dashboard": {"dashboard", "dashboards"},
+    "domain_expansion": {"domain", "domains", "expansion", "expansions"},
 }
 GO_WORDS = {"go", "goes", "car", "cars"}
 GO_REJECT = {"far", "for", "four", "fart", "father"}
@@ -104,6 +112,11 @@ def parse_words(words):
             i += 1
         elif w["word"] == "go":
             item["cmd"] = "go_car"
+        elif w["word"] == "domain" and i + 1 < len(words) and words[i + 1]["word"] == "expansion":
+            nxt = words[i + 1]
+            item.update(cmd=SECRET_CMD, conf=min(item["conf"], nxt.get("conf", 1.0)),
+                        end=nxt.get("end", item["end"]))
+            i += 1
         elif w["word"] in PHRASES:
             item["cmd"] = PHRASES[w["word"]]
         out.append(item)
@@ -547,6 +560,32 @@ class Stats:
             }
 
 
+# ---------------------------------------------------------------- easter egg
+
+_last_clip = None
+
+
+def play_secret_clip():
+    """Open a random clip from Secert_Folder in the default player (it starts playing
+    by itself). Never the same clip twice in a row. Returns its name, or None."""
+    global _last_clip
+    try:
+        clips = sorted(f for f in os.listdir(SECRET_DIR) if f.lower().endswith(SECRET_TYPES))
+    except OSError:
+        clips = []
+    if not clips:
+        return None
+    choices = [c for c in clips if c != _last_clip] or clips
+    _last_clip = random.choice(choices)
+    path = os.path.join(SECRET_DIR, _last_clip)
+    if sys.platform == "win32":
+        os.startfile(path)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return _last_clip
+
+
 # ---------------------------------------------------------------- pop-up pages
 
 def find_app_browser():
@@ -789,7 +828,11 @@ def main():
             return
         last_sent = (cmd, now)
         score = int(round(conf * 100))
-        if cmd in LOCAL_PAGES:              # laptop-only: pop up the page, the car never sees it
+        if cmd == SECRET_CMD:               # laptop-only easter egg
+            clip = play_secret_clip()
+            log(f"  >>> DOMAIN EXPANSION ({score}%) [{how}] " + (f"playing {clip}" if clip else "no clips found"))
+            stats.event(cmd, conf, "egg", clip or "no clips in Secert_Folder")
+        elif cmd in LOCAL_PAGES:            # laptop-only: pop up the page, the car never sees it
             log(f"  >>> {cmd.upper()} ({score}%) [{how}] opens the {LOCAL_PAGES[cmd]} page")
             stats.event(cmd, conf, "page", "opened the page" if web else "pages are off")
             if web:

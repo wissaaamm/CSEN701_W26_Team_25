@@ -22,11 +22,12 @@ const RESULTS = {
   low:      { label: "Low confidence",   icon: "▼", color: "var(--yellow)" },
   rejected: { label: "Failed the check", icon: "✕", color: "var(--red)" },
   ignored:  { label: "Inside a sentence", icon: "–", color: "var(--gray)" },
+  egg:      { label: "Easter egg",       icon: "★", color: "#9887ef" },
 };
 
 const CMD_NAMES = {
   go_car: "Go Car", forward: "Forward", left: "Left", right: "Right", stop: "Stop",
-  unknown: "Wrong phrase", tutorial: "Tutorial", dashboard: "Dashboard",
+  unknown: "Wrong phrase", tutorial: "Tutorial", dashboard: "Dashboard", domain_expansion: "Domain Expansion",
 };
 
 function esc(s) {
