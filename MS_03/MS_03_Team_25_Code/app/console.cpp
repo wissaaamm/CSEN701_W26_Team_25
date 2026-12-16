@@ -3,6 +3,7 @@
 //   button / limit                           pretend the start button / win switch was pressed
 //   stats                                    tasks: priority, core, free stack, CPU %; heap; wifi
 //   turn <ms> / speed <pct>                  calibration: 90 deg turn time, forward speed (until reboot)
+//   servo <deg>                              calibration: move the reward servo to 0..180 deg
 #include <cstdlib>
 #include <cstring>
 #include <strings.h>
@@ -120,6 +121,19 @@ bool handle_tune(const char *arg, DriveOp op, long lo, long hi, const char *unit
     return xQueueSend(q_drive, &cmd, 0) == pdPASS;
 }
 
+// "servo 90": sent to feedback_task, which owns the servo
+bool handle_servo(const char *arg) {
+    char *end = nullptr;
+    const long v = strtol(arg, &end, 10);
+    if (end == arg || *end != '\0' || v < 0 || v > 180) {
+        log_printf("console: give a number 0..180 deg\n");
+        return true;
+    }
+    FeedbackCmd cmd{FbOp::SERVO_ANGLE, rgb::OFF};
+    cmd.angle = static_cast<uint8_t>(v);
+    return xQueueSend(q_feedback, &cmd, 0) == pdPASS;
+}
+
 void handle_line() {
     bool ok = true;
     if (strcasecmp(line, "stats") == 0) {
@@ -134,6 +148,10 @@ void handle_line() {
         if (!handle_tune(line + 6, DriveOp::TUNE_FORWARD_PCT, 1, 100, "%")) log_printf("console: drive queue full\n");
         return;
     }
+    if (strncasecmp(line, "servo ", 6) == 0) {
+        if (!handle_servo(line + 6)) log_printf("console: feedback queue full\n");
+        return;
+    }
     if (strcasecmp(line, "button") == 0) {
         ok = post_event(EvType::BUTTON);
     } else if (strcasecmp(line, "limit") == 0) {
@@ -143,7 +161,7 @@ void handle_line() {
         VoiceCmd cmd;
         uint8_t  score = 100;
         if (!voice_cmd_parse(line, cmd, score)) {
-            log_printf("console: unknown '%s' (try: button go_car forward left right stop limit stats, turn <ms>, speed <pct>)\n", line);
+            log_printf("console: unknown '%s' (try: button go_car forward left right stop limit stats, turn <ms>, speed <pct>, servo <deg>)\n", line);
             return;
         }
         ok = post_voice(cmd, score);

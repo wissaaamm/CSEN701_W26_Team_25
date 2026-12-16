@@ -1,5 +1,5 @@
 // feedback_task (core 0, priority 2): RGB LED, buzzer and reward servo.
-// Patterns (3 beeps, the 2 s servo hold) are stepped with queue-receive timeouts,
+// Patterns (3 beeps, the servo hold) are stepped with queue-receive timeouts,
 // so the task never sleeps blindly and a reset in the middle of a pattern is
 // handled at once.
 #include <algorithm>
@@ -81,6 +81,11 @@ void feedback_task(void *) {
                     buzz_on = false;
                     servo.set_angle(SERVO_REST_ANGLE);
                     reward_out = false;
+                    break;
+                case FbOp::SERVO_ANGLE:   // console calibration, stays until the next reset/reward
+                    servo.set_angle(cmd.angle);
+                    reward_out = false;
+                    log_printf("servo: %u deg\n", static_cast<unsigned>(cmd.angle));
                     break;
             }
         }

@@ -34,11 +34,12 @@ struct DriveCmd {
 };
 
 // supervisor -> feedback_task (q_feedback)
-enum class FbOp : uint8_t { LED, ERROR_BEEPS, REWARD, ALL_OFF };
+enum class FbOp : uint8_t { LED, ERROR_BEEPS, REWARD, ALL_OFF, SERVO_ANGLE };
 
 struct FeedbackCmd {
     FbOp     op;
-    RgbColor color;   // LED only
+    RgbColor color;       // LED only
+    uint8_t  angle = 0;   // SERVO_ANGLE only (console calibration), 0..180 deg
 };
 
 #endif

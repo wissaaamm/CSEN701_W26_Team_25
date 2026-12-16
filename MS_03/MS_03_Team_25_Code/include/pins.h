@@ -17,7 +17,7 @@ constexpr unsigned PIN_RGB_G = 12;      // pwm 6A
 constexpr unsigned PIN_RGB_B = 13;      // pwm 6B
 
 constexpr unsigned PIN_BUTTON       = 14;
-constexpr unsigned PIN_LIMIT_SWITCH = 27;   // ADC pin, used as plain digital input
+constexpr unsigned PIN_LIMIT_SWITCH = 28;   // ADC pin, used as plain digital input
 
 constexpr unsigned PIN_SERVO  = 21;     // pwm 2B (2A = GP20 must stay off pwm: 50 Hz slice)
 constexpr unsigned PIN_BUZZER = 15;     // active buzzer, digital

@@ -21,9 +21,9 @@ constexpr uint32_t LIMIT_SWITCH_DEBOUNCE_MS = 50;
 constexpr uint32_t SERVO_PWM_FREQ_HZ = 50;
 constexpr uint32_t SERVO_MIN_PULSE_US = 500;
 constexpr uint32_t SERVO_MAX_PULSE_US = 2500;
-constexpr float    SERVO_REST_ANGLE      = 0.0f;
-constexpr float    SERVO_RELEASE_ANGLE   = 90.0f;
-constexpr uint32_t SERVO_RELEASE_HOLD_MS = 2000;
+constexpr float    SERVO_REST_ANGLE      = 48.0f;    // calibrated on the car 2026-12-16
+constexpr float    SERVO_RELEASE_ANGLE   = 135.0f;   // pushes the reward into the bin
+constexpr uint32_t SERVO_RELEASE_HOLD_MS = 10000;   // team choice 2026-12-16 (spec says 2 s)
 
 // Motors
 constexpr uint32_t MOTOR_PWM_FREQ_HZ = 1000;
