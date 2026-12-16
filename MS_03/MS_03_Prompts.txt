@@ -75,3 +75,5 @@ also remove any unused code that we dont need for this milestone please. add thi
 [2026-12-15] combine 1,2,4 but with diffrent words maybe? so that 1 and 4 are in the same page and stats in a diffrent page. maybe something like "help" shows 1 and 4 and "stats" shows 2. but i want to pop out when u say it and not give u a url that u have to open maybe? also the words help and stats can change if you thuink there is better words for it.
 
 [2026-12-15] commit this
+
+[2026-12-16] ok so i want 3 thing: when car is in forward make it drive slowly so that u can stop at anytime. 2: make the motors referse please i want it to it goes the other way. 3. in left and write it keeps over turning, help me set it up

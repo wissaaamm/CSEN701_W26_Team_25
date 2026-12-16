@@ -28,12 +28,12 @@ constexpr uint32_t SERVO_RELEASE_HOLD_MS = 2000;
 // Motors
 constexpr uint32_t MOTOR_PWM_FREQ_HZ = 1000;
 constexpr int      MOTOR_MIN_DUTY_PCT = 45;     // TT motors stall below this (calibrate)
-constexpr bool     MOTOR_LEFT_INVERT  = false;
-constexpr bool     MOTOR_RIGHT_INVERT = false;
-constexpr int      MOTOR_FORWARD_PCT   = 55;
+constexpr bool     MOTOR_LEFT_INVERT  = true;   // the car drove backwards on "forward" (2026-12-16)
+constexpr bool     MOTOR_RIGHT_INVERT = true;
+constexpr int      MOTOR_FORWARD_PCT   = 20;    // slow, so "stop" lands in time (0..100 above MIN_DUTY)
 constexpr int      MOTOR_TURN_FAST_PCT = 100;   // outer wheels
 constexpr int      MOTOR_TURN_SLOW_PCT = 0;     // inner wheels ("reduced speed")
-constexpr uint32_t T_TURN_MS = 900;             // 90 deg turn time (calibrate on the maze floor)
+constexpr uint32_t T_TURN_MS = 700;             // 90 deg turn time; 900 over-turned. Tune live: console "turn <ms>"
 
 // Game
 constexpr uint32_t GAME_ACTIVATION_TIMEOUT_MS = 5000;   // time to say "go car" after the button

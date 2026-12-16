@@ -27,6 +27,8 @@ const char *drive_name(DriveOp op) {
         case DriveOp::LEFT:    return "LEFT";
         case DriveOp::RIGHT:   return "RIGHT";
         case DriveOp::RESET:   return "RESET";
+        case DriveOp::TUNE_TURN_MS:     return "TUNE_TURN_MS";
+        case DriveOp::TUNE_FORWARD_PCT: return "TUNE_FORWARD_PCT";
     }
     return "?";
 }

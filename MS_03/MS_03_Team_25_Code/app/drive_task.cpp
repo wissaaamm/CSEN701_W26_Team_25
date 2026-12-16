@@ -26,6 +26,8 @@ void drive_task(void *) {
     bool       turning = false;
     TickType_t turn_end = 0;
     uint32_t   turn_id = 0;
+    uint32_t   turn_ms = T_TURN_MS;           // can be tuned from the console
+    int        forward_pct = MOTOR_FORWARD_PCT;
 
     while (true) {
         TickType_t wait = portMAX_DELAY;
@@ -43,13 +45,25 @@ void drive_task(void *) {
             continue;
         }
 
+        if (cmd.op == DriveOp::TUNE_TURN_MS || cmd.op == DriveOp::TUNE_FORWARD_PCT) {
+            // calibration from the console: used from the next turn / forward, a running turn goes on
+            if (cmd.op == DriveOp::TUNE_TURN_MS) {
+                turn_ms = cmd.turn_id;
+            } else {
+                forward_pct = static_cast<int>(cmd.turn_id);
+            }
+            log_printf("drive: turn %lu ms, forward speed %d%% (put the final values in config.h)\n",
+                       static_cast<unsigned long>(turn_ms), forward_pct);
+            continue;
+        }
+
         turning = false;
         switch (cmd.op) {
             case DriveOp::STOP:
                 motors.stop();
                 break;
             case DriveOp::FORWARD:
-                motors.set(MOTOR_FORWARD_PCT, MOTOR_FORWARD_PCT);
+                motors.set(forward_pct, forward_pct);
                 break;
             case DriveOp::LEFT:    // left wheels slow, right wheels fast
             case DriveOp::RIGHT:
@@ -60,11 +74,14 @@ void drive_task(void *) {
                 }
                 turning = true;
                 turn_id = cmd.turn_id;
-                turn_end = xTaskGetTickCount() + pdMS_TO_TICKS(T_TURN_MS);
+                turn_end = xTaskGetTickCount() + pdMS_TO_TICKS(turn_ms);
                 break;
             case DriveOp::RESET:
                 motors.stop();
                 motors.release_emergency_stop();
+                break;
+            case DriveOp::TUNE_TURN_MS:      // handled above
+            case DriveOp::TUNE_FORWARD_PCT:
                 break;
         }
         if (motors.is_emergency_stopped() && cmd.op != DriveOp::STOP) {

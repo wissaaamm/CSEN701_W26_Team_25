@@ -2,6 +2,8 @@
 //   go_car / forward / left / right / stop   same as a voice command from the laptop
 //   button / limit                           pretend the start button / win switch was pressed
 //   stats                                    tasks: priority, core, free stack, CPU %; heap; wifi
+//   turn <ms> / speed <pct>                  calibration: 90 deg turn time, forward speed (until reboot)
+#include <cstdlib>
 #include <cstring>
 #include <strings.h>
 
@@ -106,10 +108,30 @@ void print_stats() {
     vPortFree(tasks);
 }
 
+// "turn 650" / "speed 30": sent to drive_task, which owns the motor settings
+bool handle_tune(const char *arg, DriveOp op, long lo, long hi, const char *unit) {
+    char *end = nullptr;
+    const long v = strtol(arg, &end, 10);
+    if (end == arg || *end != '\0' || v < lo || v > hi) {
+        log_printf("console: give a number %ld..%ld %s\n", lo, hi, unit);
+        return true;
+    }
+    const DriveCmd cmd{op, static_cast<uint32_t>(v)};
+    return xQueueSend(q_drive, &cmd, 0) == pdPASS;
+}
+
 void handle_line() {
     bool ok = true;
     if (strcasecmp(line, "stats") == 0) {
         print_stats();
+        return;
+    }
+    if (strncasecmp(line, "turn ", 5) == 0) {
+        if (!handle_tune(line + 5, DriveOp::TUNE_TURN_MS, 100, 3000, "ms")) log_printf("console: drive queue full\n");
+        return;
+    }
+    if (strncasecmp(line, "speed ", 6) == 0) {
+        if (!handle_tune(line + 6, DriveOp::TUNE_FORWARD_PCT, 1, 100, "%")) log_printf("console: drive queue full\n");
         return;
     }
     if (strcasecmp(line, "button") == 0) {
@@ -121,7 +143,7 @@ void handle_line() {
         VoiceCmd cmd;
         uint8_t  score = 100;
         if (!voice_cmd_parse(line, cmd, score)) {
-            log_printf("console: unknown '%s' (try: button go_car forward left right stop limit stats)\n", line);
+            log_printf("console: unknown '%s' (try: button go_car forward left right stop limit stats, turn <ms>, speed <pct>)\n", line);
             return;
         }
         ok = post_voice(cmd, score);
