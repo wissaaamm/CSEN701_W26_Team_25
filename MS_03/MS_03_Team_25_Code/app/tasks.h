@@ -9,6 +9,9 @@
 void drive_init();                 // in main(), first, so the motors are off at boot
 void drive_task(void *arg);
 void drive_emergency_stop();       // interrupt-safe: limit switch and fault hooks
+// calibration until reboot: what = speed (1..100 %) | left / right / turn (100..3000 ms) | show.
+// Returns nullptr when queued for drive_task, else what is wrong.
+const char *drive_tune(const char *what, const char *value);
 
 // feedback_task: owns the RGB LED, buzzer and reward servo
 void feedback_init();

@@ -11,9 +11,13 @@ by itself (broadcast + asking every address of the hotspot network).
 Saying "tutorial" or "dashboard" pops up a page on this laptop (how to play +
 leaderboard / live stats). Those two words never go to the car.
 
+Calibration: type "speed 56", "left 650", "right 700", "turn 700" (both) or "tune"
+in this terminal while it runs. The car uses the value until it reboots and
+answers with all its current values; put the final ones in include/config.h.
+
 Protocol:
-    laptop -> pico   CMD <word> <score> <seq>  |  PING <seq>
-    pico -> laptop   ACK <seq>  |  PONG <seq> team25-car  |  STATE <name>  |  STATUS ...  |  ERR ...
+    laptop -> pico   CMD <word> <score> <seq>  |  TUNE <what> <value> <seq>  |  PING <seq>
+    pico -> laptop   ACK <seq>  |  PONG <seq> team25-car  |  STATE <name>  |  STATUS ...  |  TUNE ...  |  ERR ...
 """
 import argparse
 import json
@@ -300,7 +304,7 @@ class CarLink:
         elif kind == "ACK" and len(parts) >= 2 and parts[1].isdigit():
             with self.lock:
                 item = self.pending.pop(int(parts[1]), None)
-            if item:
+            if item and not item[0].startswith("TUNE"):   # tuning isn't a voice command, keep it off the stats
                 ms = (time.monotonic() - item[3]) * 1000
                 log(f"  ack {parts[1]} ({ms:.0f} ms, try {item[1]})")
                 self.stats.acked(int(parts[1]), ms, item[1])
@@ -311,7 +315,7 @@ class CarLink:
             for p in parts[1:]:
                 if p.startswith("state="):
                     self._set_state(p[6:])
-        elif kind == "ERR":
+        elif kind in ("ERR", "TUNE"):
             log(f"CAR {line}")
         else:
             log(f"CAR ? {line}")
@@ -363,12 +367,14 @@ class CarLink:
                     if item[1] >= self.MAX_TRIES:
                         del self.pending[seq]
                         log(f"  NO ACK for '{item[0]}' after {self.MAX_TRIES} tries")
-                        self.stats.no_ack(seq)
+                        if not item[0].startswith("TUNE"):
+                            self.stats.no_ack(seq)
                         continue
                     item[1] += 1
                     item[2] = now + self.RESEND_S
                     self._raw_send(item[0])
-                    self.stats.retry()
+                    if not item[0].startswith("TUNE"):
+                        self.stats.retry()
 
             if self.last_pong == 0.0 and not self.hinted and now - self.started > 5.0:
                 self.hinted = True
@@ -799,6 +805,33 @@ class WebPages:
 
 # ---------------------------------------------------------------- main
 
+TUNE_RANGES = {"speed": (1, 100), "left": (100, 3000), "right": (100, 3000), "turn": (100, 3000)}
+TUNE_HELP = "type: speed <1-100>, left <ms>, right <ms>, turn <ms> (both turns), tune (show the values)"
+
+
+def read_tune_commands(link):
+    """Calibration typed in this terminal -> TUNE over WiFi. The car keeps the value
+    until it reboots and answers with all its current values."""
+    while True:
+        try:
+            parts = input().lower().split()
+        except (EOFError, OSError):
+            return                   # no keyboard (e.g. started from a script)
+        if not parts:
+            continue
+        if parts == ["tune"]:
+            link.send_reliable("TUNE show 0")
+        elif len(parts) == 2 and parts[0] in TUNE_RANGES and parts[1].isdigit():
+            lo, hi = TUNE_RANGES[parts[0]]
+            value = int(parts[1])
+            if lo <= value <= hi:
+                link.send_reliable(f"TUNE {parts[0]} {value}")
+            else:
+                log(f"  {parts[0]} must be {lo}..{hi}")
+        else:
+            log("  " + TUNE_HELP)
+
+
 def list_mics():
     default_in = sd.default.device[0]
     for i, d in enumerate(sd.query_devices()):
@@ -916,6 +949,9 @@ def main():
     if web:
         log(f'say "tutorial" for how to play + leaderboard ({web.url("help")}), '
             f'"dashboard" for live stats ({web.url("dashboard")})')
+    if link:
+        log("calibration: " + TUNE_HELP)
+        threading.Thread(target=read_tune_commands, args=(link,), daemon=True).start()
 
     stop_sent = False         # stop already sent from a partial in this utterance
     last_sent = ("", 0.0)

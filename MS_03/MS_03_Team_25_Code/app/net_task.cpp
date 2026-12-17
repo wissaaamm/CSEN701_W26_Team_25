@@ -2,8 +2,9 @@
 // laptop's voice recogniser (voice_recognition/voice_bridge.py).
 //
 //   laptop -> car   CMD <word> <score> <seq>   voice command, answered with ACK <seq>
+//                   TUNE <what> <value> <seq>   calibration typed on the laptop (see drive_tune), ACK <seq>
 //                   PING <seq>                  heartbeat every 200 ms (also used to find the car)
-//   car -> laptop   ACK <seq> | PONG <seq> team25-car | STATE <name> | STATUS ... | ERR ...
+//   car -> laptop   ACK <seq> | PONG <seq> team25-car | STATE <name> | STATUS ... | TUNE ... | ERR ...
 //
 // Retried CMDs (same seq) are ACKed again but acted on once. If no packet comes
 // for NET_LINK_TIMEOUT_MS the supervisor gets LINK_LOST (stops a moving car).
@@ -171,6 +172,18 @@ void handle_packet(char *msg) {
     if (std::strcmp(kind, "PING") == 0) {
         const char *seq = strtok_r(nullptr, SEP, &save);
         send_line("PONG %s team25-car", seq ? seq : "0");
+    } else if (std::strcmp(kind, "TUNE") == 0) {
+        // setting a value twice is harmless, so retries need no seq check
+        const char *what = strtok_r(nullptr, SEP, &save);
+        const char *value = strtok_r(nullptr, SEP, &save);
+        const char *seq = strtok_r(nullptr, SEP, &save);
+        if (what == nullptr || value == nullptr || seq == nullptr) {
+            cnt_bad.fetch_add(1);
+            send_line("ERR bad tune");
+            return;
+        }
+        if (const char *err = drive_tune(what, value)) send_line("ERR %s", err);
+        send_line("ACK %s", seq);
     } else {
         cnt_bad.fetch_add(1);
         send_line("ERR unknown message");

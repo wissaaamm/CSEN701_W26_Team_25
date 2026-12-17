@@ -50,6 +50,21 @@ Two extra words are handled on the laptop and never sent to the car. Each one op
 - Why these words: "help" sounds like "left" (a mix-up would turn the car), and "stats" starts like "stop" (it could set off the fast stop). Both words are confirmed by the second recognizer, like the driving words.
 - The pages only use Python's standard library (`http.server`) and the files in `web/`. They need no internet and no extra packages.
 
+## Calibration (typed in the same terminal)
+
+While `voice_bridge.py` runs, type one of these and press Enter. It goes to the car over WiFi:
+
+| Type | Changes |
+|---|---|
+| `speed 56` | forward speed, 1..100 % PWM duty |
+| `left 650` / `right 700` | 90° turn time in ms (100..3000), left and right separately |
+| `turn 700` | both turn times |
+| `tune` | just show the current values |
+
+The car answers with all its values (`CAR TUNE speed=56 left=650 right=700`). They last until
+the car reboots; put the final ones in `include/config.h` (`MOTOR_FORWARD_PCT`,
+`T_TURN_LEFT_MS`, `T_TURN_RIGHT_MS`). The USB serial console takes the same words.
+
 ## How a command is accepted
 
 Two Vosk recognizers listen to the same audio. One only knows our phrases (it ignores chatter well, but turns "light" into "right"). The other knows the whole English vocabulary (it tells sound-alikes apart). A command is sent only if **both agree**. Forward/left/right/go car must also be said **on their own**, not inside a sentence. "Stop" is the exception: it is never held back (a missed stop is dangerous, a false one just halts the car), and it is sent early, before the end of the phrase.
@@ -64,6 +79,7 @@ While the car waits for "go car" (state `LISTEN`), any other real speech, such a
 | Direction | Message | Meaning |
 |---|---|---|
 | laptop → car | `CMD <go_car\|forward\|left\|right\|stop\|unknown> <score> <seq>` | voice command; the car answers `ACK <seq>` |
+| laptop → car | `TUNE <speed\|left\|right\|turn\|show> <value> <seq>` | calibration; the car answers `ACK <seq>` and `TUNE speed=.. left=.. right=..` |
 | laptop → car | `PING <seq>` | heartbeat every 200 ms; the car answers `PONG <seq> team25-car` |
 | car → laptop | `STATE <name>` | on every state change (INERT, LISTEN, IDLE, FORWARD, TURNING, WON) |
 | car → laptop | `STATUS state=<s> moving=<0/1> heap=<n>` | every 500 ms |

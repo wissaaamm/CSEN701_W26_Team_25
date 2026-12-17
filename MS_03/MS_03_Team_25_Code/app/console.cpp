@@ -2,7 +2,8 @@
 //   go_car / forward / left / right / stop   same as a voice command from the laptop
 //   button / limit                           pretend the start button / win switch was pressed
 //   stats                                    tasks: priority, core, free stack, CPU %; heap; wifi
-//   turn <ms> / speed <pct>                  calibration: 90 deg turn time, forward speed (until reboot)
+//   speed <pct> / left <ms> / right <ms>     calibration until reboot: forward speed, 90 deg turn times
+//   turn <ms> / tune                         both turn times / print the current values
 //   servo <deg>                              calibration: move the reward servo to 0..180 deg
 #include <cstdlib>
 #include <cstring>
@@ -109,16 +110,27 @@ void print_stats() {
     vPortFree(tasks);
 }
 
-// "turn 650" / "speed 30": sent to drive_task, which owns the motor settings
-bool handle_tune(const char *arg, DriveOp op, long lo, long hi, const char *unit) {
-    char *end = nullptr;
-    const long v = strtol(arg, &end, 10);
-    if (end == arg || *end != '\0' || v < lo || v > hi) {
-        log_printf("console: give a number %ld..%ld %s\n", lo, hi, unit);
+// "speed 56" / "left 650" / "right 700" / "turn 700" / "tune": calibration, true if it was one.
+// "left" / "right" alone are still drive commands.
+bool handle_tune() {
+    char *space = strchr(line, ' ');
+    if (space == nullptr) {
+        if (strcasecmp(line, "tune") != 0) return false;
+        const char *err = drive_tune("show", nullptr);
+        if (err) log_printf("console: %s\n", err);
         return true;
     }
-    const DriveCmd cmd{op, static_cast<uint32_t>(v)};
-    return xQueueSend(q_drive, &cmd, 0) == pdPASS;
+    *space = '\0';
+    const char *value = space + 1;
+    while (*value == ' ') ++value;
+    if (strcasecmp(line, "speed") != 0 && strcasecmp(line, "turn") != 0 &&
+        strcasecmp(line, "left") != 0 && strcasecmp(line, "right") != 0) {
+        *space = ' ';
+        return false;
+    }
+    const char *err = drive_tune(line, value);
+    if (err) log_printf("console: %s\n", err);
+    return true;
 }
 
 // "servo 90": sent to feedback_task, which owns the servo
@@ -140,14 +152,7 @@ void handle_line() {
         print_stats();
         return;
     }
-    if (strncasecmp(line, "turn ", 5) == 0) {
-        if (!handle_tune(line + 5, DriveOp::TUNE_TURN_MS, 100, 3000, "ms")) log_printf("console: drive queue full\n");
-        return;
-    }
-    if (strncasecmp(line, "speed ", 6) == 0) {
-        if (!handle_tune(line + 6, DriveOp::TUNE_FORWARD_PCT, 1, 100, "%")) log_printf("console: drive queue full\n");
-        return;
-    }
+    if (handle_tune()) return;
     if (strncasecmp(line, "servo ", 6) == 0) {
         if (!handle_servo(line + 6)) log_printf("console: feedback queue full\n");
         return;
@@ -161,7 +166,7 @@ void handle_line() {
         VoiceCmd cmd;
         uint8_t  score = 100;
         if (!voice_cmd_parse(line, cmd, score)) {
-            log_printf("console: unknown '%s' (try: button go_car forward left right stop limit stats, turn <ms>, speed <pct>, servo <deg>)\n", line);
+            log_printf("console: unknown '%s' (try: button go_car forward left right stop limit stats, speed <pct>, left/right/turn <ms>, tune, servo <deg>)\n", line);
             return;
         }
         ok = post_voice(cmd, score);

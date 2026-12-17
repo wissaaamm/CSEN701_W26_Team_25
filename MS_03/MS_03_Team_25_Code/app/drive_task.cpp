@@ -1,6 +1,9 @@
 // drive_task (core 0, priority 5, the highest on the control core).
 // Only this task sets the motors. It sleeps on q_drive; during a 90 deg turn the
 // queue timeout is the turn time, so a "stop" that arrives mid-turn is handled at once.
+#include <cstdlib>
+#include <strings.h>
+
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -22,12 +25,41 @@ void drive_emergency_stop() {
     motors.emergency_stop();
 }
 
+const char *drive_tune(const char *what, const char *value) {
+    struct Knob {
+        const char *name;
+        DriveOp     op;
+        long        lo, hi;
+    };
+    static constexpr Knob KNOBS[] = {
+        {"speed", DriveOp::TUNE_FORWARD_PCT, 1, 100}, {"left", DriveOp::TUNE_LEFT_MS, 100, 3000},
+        {"right", DriveOp::TUNE_RIGHT_MS, 100, 3000}, {"turn", DriveOp::TUNE_TURN_MS, 100, 3000},
+        {"show", DriveOp::TUNE_SHOW, 0, 0},
+    };
+    for (const Knob &k : KNOBS) {
+        if (strcasecmp(what, k.name) != 0) continue;
+        long v = 0;
+        if (k.op != DriveOp::TUNE_SHOW) {
+            char *end = nullptr;
+            v = value ? std::strtol(value, &end, 10) : 0;
+            if (value == nullptr || end == value || *end != '\0' || v < k.lo || v > k.hi) {
+                return k.op == DriveOp::TUNE_FORWARD_PCT ? "speed must be 1..100 (%)" : "time must be 100..3000 (ms)";
+            }
+        }
+        const DriveCmd cmd{k.op, static_cast<uint32_t>(v)};
+        return xQueueSend(q_drive, &cmd, 0) == pdPASS ? nullptr : "drive queue full, try again";
+    }
+    return "unknown setting (speed, left, right, turn, show)";
+}
+
 void drive_task(void *) {
     bool       turning = false;
     TickType_t turn_end = 0;
     uint32_t   turn_id = 0;
-    uint32_t   turn_ms = T_TURN_MS;           // can be tuned from the console
+    // calibration values, changed by drive_tune() until reboot
     int        forward_pct = MOTOR_FORWARD_PCT;
+    uint32_t   left_ms = T_TURN_LEFT_MS;
+    uint32_t   right_ms = T_TURN_RIGHT_MS;
 
     while (true) {
         TickType_t wait = portMAX_DELAY;
@@ -45,15 +77,15 @@ void drive_task(void *) {
             continue;
         }
 
-        if (cmd.op == DriveOp::TUNE_TURN_MS || cmd.op == DriveOp::TUNE_FORWARD_PCT) {
-            // calibration from the console: used from the next turn / forward, a running turn goes on
-            if (cmd.op == DriveOp::TUNE_TURN_MS) {
-                turn_ms = cmd.turn_id;
-            } else {
-                forward_pct = static_cast<int>(cmd.turn_id);
-            }
-            log_printf("drive: turn %lu ms, forward speed %d%% (put the final values in config.h)\n",
-                       static_cast<unsigned long>(turn_ms), forward_pct);
+        if (cmd.op >= DriveOp::TUNE_FORWARD_PCT) {
+            // calibration: used from the next forward / turn, a running turn goes on
+            if (cmd.op == DriveOp::TUNE_FORWARD_PCT) forward_pct = static_cast<int>(cmd.turn_id);
+            if (cmd.op == DriveOp::TUNE_LEFT_MS || cmd.op == DriveOp::TUNE_TURN_MS) left_ms = cmd.turn_id;
+            if (cmd.op == DriveOp::TUNE_RIGHT_MS || cmd.op == DriveOp::TUNE_TURN_MS) right_ms = cmd.turn_id;
+            log_printf("drive: speed %d%%, left %lu ms, right %lu ms (put the final values in config.h)\n",
+                       forward_pct, static_cast<unsigned long>(left_ms), static_cast<unsigned long>(right_ms));
+            net_post("TUNE speed=%d left=%lu right=%lu", forward_pct,
+                     static_cast<unsigned long>(left_ms), static_cast<unsigned long>(right_ms));
             continue;
         }
 
@@ -74,14 +106,13 @@ void drive_task(void *) {
                 }
                 turning = true;
                 turn_id = cmd.turn_id;
-                turn_end = xTaskGetTickCount() + pdMS_TO_TICKS(turn_ms);
+                turn_end = xTaskGetTickCount() + pdMS_TO_TICKS(cmd.op == DriveOp::LEFT ? left_ms : right_ms);
                 break;
             case DriveOp::RESET:
                 motors.stop();
                 motors.release_emergency_stop();
                 break;
-            case DriveOp::TUNE_TURN_MS:      // handled above
-            case DriveOp::TUNE_FORWARD_PCT:
+            default:   // TUNE_*: handled above
                 break;
         }
         if (motors.is_emergency_stopped() && cmd.op != DriveOp::STOP) {

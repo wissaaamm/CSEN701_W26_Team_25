@@ -25,8 +25,11 @@ struct SysEvent {
     uint32_t arg;     // TURN_DONE / ACTIVATION_TIMEOUT: id to drop stale events
 };
 
-// supervisor -> drive_task (q_drive). TUNE_* come from the USB console (calibration).
-enum class DriveOp : uint8_t { STOP, FORWARD, LEFT, RIGHT, RESET, TUNE_TURN_MS, TUNE_FORWARD_PCT };
+// supervisor -> drive_task (q_drive). TUNE_* are calibration, from the USB console or the laptop.
+enum class DriveOp : uint8_t {
+    STOP, FORWARD, LEFT, RIGHT, RESET,
+    TUNE_FORWARD_PCT, TUNE_LEFT_MS, TUNE_RIGHT_MS, TUNE_TURN_MS, TUNE_SHOW
+};
 
 struct DriveCmd {
     DriveOp  op;

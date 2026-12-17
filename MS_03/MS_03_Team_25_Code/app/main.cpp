@@ -6,7 +6,7 @@
 // (app/rtos_objects.h), never through shared variables.
 //
 //  task        core prio  wakes on                          stack  peak  why this priority
-//  drive         0   5    q_drive (turn: timeout T_TURN_MS)   384    42  owns the motors; must react to "stop"/win first
+//  drive         0   5    q_drive (turn: timeout T_TURN_*_MS) 384    42  owns the motors; must react to "stop"/win first
 //  supervisor    0   4    q_events, no timeout                768   163  state machine; above everything but the motors
 //  input         0   3    every 10 ms (xTaskDelayUntil)       256    42  button: 30 ms debounce, 10 ms jitter is unnoticeable
 //  feedback      0   2    q_feedback (timeout = next step)    384   168  LED/buzzer/servo: tens of ms late is fine for a human

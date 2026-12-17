@@ -93,3 +93,5 @@ also remove any unused code that we dont need for this milestone please. add thi
 [2026-12-16] make it so that the servo starts at angle 48 and rotates to 135 degeres when it goes off
 
 [2026-12-16] make it 5 seconds not 2
+
+[2026-12-17] ok now i want to edit forward speed and left and right duration to find the optimal values. is it possible to make temp changes where for example i type in terminal values for forward speed, left and right during and it sent over wifi or something? is that possible? and then we remove these changes or something and replace with optimal values or we can keep it if it servers no harm ig. also remove the lower bound on motor i wanna edit forward speed as i wish but tell me if removing it maybe affect motor health?
