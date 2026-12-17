@@ -30,11 +30,11 @@ constexpr uint32_t MOTOR_PWM_FREQ_HZ = 1000;
 constexpr int      MOTOR_MIN_DUTY_PCT = 0;      // 0 = speed % is the real PWM duty (was 45; low duty may only hum)
 constexpr bool     MOTOR_LEFT_INVERT  = true;   // the car drove backwards on "forward" (2026-12-16)
 constexpr bool     MOTOR_RIGHT_INVERT = true;
-constexpr int      MOTOR_FORWARD_PCT   = 56;    // slow, so "stop" lands in time (56 = the old 20 above min duty 45)
+constexpr int      MOTOR_FORWARD_PCT   = 33;    // slow, so "stop" lands in time (calibrated on the car 2026-12-17)
 constexpr int      MOTOR_TURN_FAST_PCT = 100;   // outer wheels
 constexpr int      MOTOR_TURN_SLOW_PCT = 0;     // inner wheels ("reduced speed")
-constexpr uint32_t T_TURN_LEFT_MS  = 700;       // 90 deg turn times; 900 over-turned.
-constexpr uint32_t T_TURN_RIGHT_MS = 700;       // Tune live: type "left <ms>" / "right <ms>" in voice_bridge or the console
+constexpr uint32_t T_TURN_LEFT_MS  = 390;       // 90 deg turn times, calibrated on the car 2026-12-17.
+constexpr uint32_t T_TURN_RIGHT_MS = 352;       // Tune live: type "left <ms>" / "right <ms>" in voice_bridge or the console
 
 // Game
 constexpr uint32_t GAME_ACTIVATION_TIMEOUT_MS = 5000;   // time to say "go car" after the button
