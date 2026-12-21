@@ -29,7 +29,7 @@ Connect the laptop to the **same phone hotspot** as the car, then:
 | `--offline` | don't send anything, just print what was recognised |
 | `--host IP` | the car's address, if the automatic search fails (the car prints it on USB serial) |
 | `--port 4210` | the car's UDP port |
-| `--threshold 0.70` | minimum confidence to send a command |
+| `--threshold 0.60` | minimum confidence to send a command (was 0.70 until 2026-12-21) |
 | `--forward-threshold 0.50` | minimum confidence for "forward" only (it scores lower than the other words) |
 | `--level` | print the mic level every second (to check the mic works) |
 | `--wav file.wav` | use a 16-bit mono WAV file instead of the mic (for testing) |
