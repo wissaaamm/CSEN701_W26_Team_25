@@ -1,6 +1,7 @@
 // drive_task (core 0, priority 5, the highest on the control core).
-// Only this task sets the motors. It sleeps on q_drive; during a 90 deg turn the
-// queue timeout is the turn time, so a "stop" that arrives mid-turn is handled at once.
+// Only this task sets the motors. It sleeps on q_drive; during a 90 deg turn or an
+// autopilot MOVE the queue timeout is the time left, so a "stop" that arrives
+// mid-run is handled at once, and a newer MOVE simply replaces the running one.
 #include <cstdlib>
 #include <strings.h>
 
@@ -53,8 +54,9 @@ const char *drive_tune(const char *what, const char *value) {
 }
 
 void drive_task(void *) {
-    bool       turning = false;
-    TickType_t turn_end = 0;
+    bool       timed = false;         // a turn or MOVE is running until run_end
+    bool       turn_running = false;  // ...and it is a turn: report TURN_DONE when it ends
+    TickType_t run_end = 0;
     uint32_t   turn_id = 0;
     // calibration values, changed by drive_tune() until reboot
     int        forward_pct = MOTOR_FORWARD_PCT;
@@ -63,17 +65,18 @@ void drive_task(void *) {
 
     while (true) {
         TickType_t wait = portMAX_DELAY;
-        if (turning) {
+        if (timed) {
             const TickType_t now = xTaskGetTickCount();
-            wait = static_cast<int32_t>(turn_end - now) > 0 ? turn_end - now : 0;
+            wait = static_cast<int32_t>(run_end - now) > 0 ? run_end - now : 0;
         }
 
         DriveCmd cmd;
         if (xQueueReceive(q_drive, &cmd, wait) != pdPASS) {
-            // turn time is up: stop and tell the supervisor
+            // time is up: stop, and tell the supervisor if it was a turn
             motors.stop();
-            turning = false;
-            post_event(EvType::TURN_DONE, turn_id);
+            timed = false;
+            if (turn_running) post_event(EvType::TURN_DONE, turn_id);
+            turn_running = false;
             continue;
         }
 
@@ -89,7 +92,8 @@ void drive_task(void *) {
             continue;
         }
 
-        turning = false;
+        timed = false;
+        turn_running = false;
         switch (cmd.op) {
             case DriveOp::STOP:
                 motors.stop();
@@ -104,10 +108,22 @@ void drive_task(void *) {
                 } else {
                     motors.set(MOTOR_TURN_FAST_PCT, MOTOR_TURN_SLOW_PCT);
                 }
-                turning = true;
+                timed = true;
+                turn_running = true;
                 turn_id = cmd.turn_id;
-                turn_end = xTaskGetTickCount() + pdMS_TO_TICKS(cmd.op == DriveOp::LEFT ? left_ms : right_ms);
+                run_end = xTaskGetTickCount() + pdMS_TO_TICKS(cmd.op == DriveOp::LEFT ? left_ms : right_ms);
                 break;
+            case DriveOp::MOVE: {  // camera autopilot: already range-checked by net_task
+                const uint32_t ms = move_ms(cmd.turn_id);
+                if (ms == 0) {
+                    motors.stop();
+                    break;
+                }
+                motors.set(move_left(cmd.turn_id), move_right(cmd.turn_id));
+                timed = true;
+                run_end = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
+                break;
+            }
             case DriveOp::RESET:
                 motors.stop();
                 motors.release_emergency_stop();

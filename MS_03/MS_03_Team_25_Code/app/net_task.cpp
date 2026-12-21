@@ -4,6 +4,9 @@
 //   laptop -> car   CMD <word> <score> <seq>   voice command, answered with ACK <seq>
 //                   TUNE <what> <value> <seq>   calibration typed on the laptop (see drive_tune), ACK <seq>
 //                   PING <seq>                  heartbeat every 200 ms (also used to find the car)
+//                   MOVE <left%> <right%> <ms>  camera autopilot, about every 100 ms while it drives.
+//                                               No seq/ACK: a lost one is replaced by the next, and
+//                                               each run stops by itself after <ms> (max MOVE_MAX_MS)
 //   car -> laptop   ACK <seq> | PONG <seq> team25-car | STATE <name> | STATUS ... | TUNE ... | ERR ...
 //
 // Retried CMDs (same seq) are ACKed again but acted on once. If no packet comes
@@ -14,6 +17,7 @@
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "pico/cyw43_arch.h"
@@ -139,6 +143,14 @@ bool start_wifi() {
     return true;
 }
 
+// whole-string integer in [lo, hi]
+bool parse_long(const char *s, long lo, long hi, long &out) {
+    if (s == nullptr) return false;
+    char *end = nullptr;
+    out = std::strtol(s, &end, 10);
+    return end != s && *end == '\0' && out >= lo && out <= hi;
+}
+
 void handle_cmd(char *line) {
     VoiceCmd cmd;
     uint8_t  score = 0;
@@ -172,6 +184,20 @@ void handle_packet(char *msg) {
     if (std::strcmp(kind, "PING") == 0) {
         const char *seq = strtok_r(nullptr, SEP, &save);
         send_line("PONG %s team25-car", seq ? seq : "0");
+    } else if (std::strcmp(kind, "MOVE") == 0) {
+        const char *l = strtok_r(nullptr, SEP, &save);
+        const char *r = strtok_r(nullptr, SEP, &save);
+        const char *t = strtok_r(nullptr, SEP, &save);
+        long left = 0, right = 0, ms = 0;
+        if (!parse_long(l, -100, 100, left) || !parse_long(r, -100, 100, right) ||
+            !parse_long(t, 0, MOVE_MAX_MS, ms)) {
+            cnt_bad.fetch_add(1);
+            send_line("ERR bad move");
+            return;
+        }
+        // the supervisor drops it unless the car is stopped (IDLE)
+        post_event(EvType::MOVE, move_pack(static_cast<int>(left), static_cast<int>(right),
+                                           static_cast<uint32_t>(ms)));
     } else if (std::strcmp(kind, "TUNE") == 0) {
         // setting a value twice is harmless, so retries need no seq check
         const char *what = strtok_r(nullptr, SEP, &save);

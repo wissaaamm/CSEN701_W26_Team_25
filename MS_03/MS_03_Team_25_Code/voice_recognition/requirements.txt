@@ -1,2 +1,7 @@
 vosk>=0.3.45
 sounddevice>=0.4.6
+# camera autopilot (camera.py, autopilot.py)
+opencv-python>=4.8
+numpy>=1.24
+segno>=1.5
+cryptography>=41

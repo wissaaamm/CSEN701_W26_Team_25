@@ -27,6 +27,7 @@ const char *drive_name(DriveOp op) {
         case DriveOp::LEFT:    return "LEFT";
         case DriveOp::RIGHT:   return "RIGHT";
         case DriveOp::RESET:   return "RESET";
+        case DriveOp::MOVE:    return "MOVE";
         case DriveOp::TUNE_FORWARD_PCT: return "TUNE_FORWARD_PCT";
         case DriveOp::TUNE_LEFT_MS:     return "TUNE_LEFT_MS";
         case DriveOp::TUNE_RIGHT_MS:    return "TUNE_RIGHT_MS";
@@ -56,6 +57,9 @@ struct Recorder : CarOutputs {
         if (op == DriveOp::LEFT || op == DriveOp::RIGHT) {
             last_turn = id;
             add(std::string("drive ") + drive_name(op) + " " + std::to_string(id));
+        } else if (op == DriveOp::MOVE) {
+            add("drive MOVE " + std::to_string(move_left(id)) + " " + std::to_string(move_right(id)) + " " +
+                std::to_string(move_ms(id)));
         } else {
             add(std::string("drive ") + drive_name(op));
         }
@@ -112,7 +116,9 @@ bool has(const std::vector<std::string> &v, const std::string &s) {
 
 bool drives(const std::vector<std::string> &v) {
     for (const auto &x : v)
-        if (x.rfind("drive FORWARD", 0) == 0 || x.rfind("drive LEFT", 0) == 0 || x.rfind("drive RIGHT", 0) == 0) return true;
+        if (x.rfind("drive FORWARD", 0) == 0 || x.rfind("drive LEFT", 0) == 0 || x.rfind("drive RIGHT", 0) == 0 ||
+            x.rfind("drive MOVE", 0) == 0)
+            return true;
     return false;
 }
 
@@ -345,6 +351,50 @@ int main() {
         EXPECT(f.sm.state() == CarState::WON);
     }
 
+    {
+        test("move_pack: speeds -100..100 and time survive the round trip");
+        for (int l : {-100, -37, 0, 55, 100}) {
+            for (int r : {-100, 0, 100}) {
+                for (uint32_t ms : {0u, 1u, 300u, 500u, 65535u}) {
+                    const uint32_t m = move_pack(l, r, ms);
+                    EXPECT(move_left(m) == l && move_right(m) == r && move_ms(m) == ms);
+                }
+            }
+        }
+    }
+    {
+        test("autopilot MOVE: runs only from IDLE and keeps the car IDLE");
+        Fixture f;
+        auto r = f.send(EvType::MOVE, VoiceCmd::NONE, move_pack(40, 30, 300));
+        EXPECT(r.empty());                                   // INERT: ignored
+        f.send(EvType::BUTTON);
+        r = f.send(EvType::MOVE, VoiceCmd::NONE, move_pack(40, 30, 300));
+        EXPECT(r.empty());                                   // LISTEN: ignored, no beeps
+        EXPECT(f.sm.state() == CarState::LISTEN);
+        f.say(VoiceCmd::GO_CAR);
+        r = f.send(EvType::MOVE, VoiceCmd::NONE, move_pack(40, 30, 300));
+        EXPECT(has(r, "drive MOVE 40 30 300"));
+        EXPECT(f.sm.state() == CarState::IDLE);
+        r = f.send(EvType::MOVE, VoiceCmd::NONE, move_pack(-60, 60, 120));   // pivot
+        EXPECT(has(r, "drive MOVE -60 60 120"));
+        r = f.say(VoiceCmd::STOP);                           // a voice stop still stops it
+        EXPECT(has(r, "drive STOP"));
+        f.say(VoiceCmd::FORWARD);
+        r = f.send(EvType::MOVE, VoiceCmd::NONE, move_pack(40, 30, 300));
+        EXPECT(r.empty());                                   // FORWARD: the voice command wins
+        EXPECT(f.sm.state() == CarState::FORWARD);
+        f.say(VoiceCmd::STOP);
+        f.say(VoiceCmd::LEFT);
+        r = f.send(EvType::MOVE, VoiceCmd::NONE, move_pack(40, 30, 300));
+        EXPECT(r.empty());                                   // TURNING: ignored
+        f.send(EvType::TURN_DONE, VoiceCmd::NONE, f.out.last_turn);
+        f.send(EvType::MOVE, VoiceCmd::NONE, move_pack(35, 35, 300));
+        r = f.send(EvType::LIMIT);                           // autopilot reaches the switch
+        EXPECT(f.sm.state() == CarState::WON);
+        EXPECT(has(r, "reward"));
+        r = f.send(EvType::MOVE, VoiceCmd::NONE, move_pack(35, 35, 300));
+        EXPECT(r.empty());                                   // WON: ignored
+    }
     {
         test("voice_cmd_parse: protocol lines");
         char a[] = "CMD forward 87 42";

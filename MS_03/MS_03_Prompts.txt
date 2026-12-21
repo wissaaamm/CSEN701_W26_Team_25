@@ -95,3 +95,14 @@ also remove any unused code that we dont need for this milestone please. add thi
 [2026-12-16] make it 5 seconds not 2
 
 [2026-12-17] ok now i want to edit forward speed and left and right duration to find the optimal values. is it possible to make temp changes where for example i type in terminal values for forward speed, left and right during and it sent over wifi or something? is that possible? and then we remove these changes or something and replace with optimal values or we can keep it if it servers no harm ig. also remove the lower bound on motor i wanna edit forward speed as i wish but tell me if removing it maybe affect motor health?
+[2026-12-21] I wanna add an extra feature that is when player for example uses a special command it opens up like a link or something that shows a qr code which they can use as a camera. this camera is to be aimed at the car which is then used to solve the maze very accuratly.  lets brainstorm it first and agree on how it will be done then lets do it. all i need is that wow factor and it being able to accuratly solve the maze
+
+[2026-12-21] (photo of the maze board) for questions 1 and 5 refer to image of maze i have attached. the black line is the path it takes but it isnt the width of the car (slightly shorter)
+i dont understand 2, 4
+3. an iphone that has the hotspot but if it is possible to do it on oany phone that would be nice, if not thats fone
+
+[2026-12-21] 1. ok
+2. i still dont undertand the marker sheet. tell me what to do exactly
+3. the entire width of board is 80-81 and height 120
+
+[2026-12-21] what are the commands for it? also given my maze show me an illustration where i should tape shit

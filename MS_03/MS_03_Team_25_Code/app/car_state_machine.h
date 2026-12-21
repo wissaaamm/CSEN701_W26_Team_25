@@ -7,6 +7,7 @@
 //                         |  wrong word: 3 beeps, keep listening    --left/right--> TURNING --90 deg done / stop--> IDLE
 //                         |  5 s timeout: 3 beeps --> INERT         limit switch while driving --> WON (LED blue, reward)
 //   button in any other state --> reset --> INERT
+//   IDLE + MOVE (camera autopilot) --> short timed motor run, stays IDLE
 #ifndef CAR_STATE_MACHINE_H
 #define CAR_STATE_MACHINE_H
 

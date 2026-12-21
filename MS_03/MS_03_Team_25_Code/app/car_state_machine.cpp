@@ -86,6 +86,13 @@ void CarStateMachine::handle(const SysEvent &ev) {
         case EvType::LINK_OK:
             log_printf("game: laptop link ok\n");
             break;
+
+        case EvType::MOVE:
+            // camera autopilot steering. Only from a stopped car (IDLE), so it never
+            // fights a voice command; each run stops by itself after MOVE_MAX_MS at most.
+            // The state stays IDLE: "stop", the button and the limit switch work as usual.
+            if (state_ == CarState::IDLE) out_.drive(DriveOp::MOVE, ev.arg);
+            break;
     }
 }
 

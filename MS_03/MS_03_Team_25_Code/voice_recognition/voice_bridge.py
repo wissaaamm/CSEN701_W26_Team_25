@@ -11,12 +11,19 @@ by itself (broadcast + asking every address of the hotspot network).
 Saying "tutorial" or "dashboard" pops up a page on this laptop (how to play +
 leaderboard / live stats). Those two words never go to the car.
 
+Camera autopilot (camera.py + autopilot.py): saying "camera" opens a page with a
+QR code; a phone scans it and streams its camera to this laptop, which finds the
+printed markers (web/markers.html) and the black tape. Saying "autopilot" then
+drives the car through the maze by itself. "stop", the button or any voice
+command takes over again. Typed: camera, ap, ap stop, ap scan, ap <setting> <value>.
+
 Calibration: type "speed 56", "left 650", "right 700", "turn 700" (both) or "tune"
 in this terminal while it runs. The car uses the value until it reboots and
 answers with all its current values; put the final ones in include/config.h.
 
 Protocol:
     laptop -> pico   CMD <word> <score> <seq>  |  TUNE <what> <value> <seq>  |  PING <seq>
+                     MOVE <left%> <right%> <ms>  (autopilot, unacknowledged, ~12 a second)
     pico -> laptop   ACK <seq>  |  PONG <seq> team25-car  |  STATE <name>  |  STATUS ...  |  TUNE ...  |  ERR ...
 """
 import argparse
@@ -56,12 +63,16 @@ PHRASES = {
     "tutorial": "tutorial",
     "dashboard": "dashboard",
     "domain expansion": "domain_expansion",
+    "camera": "camera",
+    "autopilot": "autopilot",
 }
 GRAMMAR = list(PHRASES) + ["[unk]"]
 
 # Laptop-only words: they open a page here and are never sent to the car.
 # Long words on purpose: "help" is close to "left", "stats" starts like "stop".
-LOCAL_PAGES = {"tutorial": "help", "dashboard": "dashboard"}
+LOCAL_PAGES = {"tutorial": "help", "dashboard": "dashboard", "camera": "camera"}
+AUTOPILOT_CMD = "autopilot"          # laptop-only: start the camera autopilot
+CAR_CMDS = ("go_car", "forward", "left", "right", "stop", "unknown")
 
 # Easter egg, not mentioned anywhere on screen: "domain expansion" plays a random clip
 SECRET_CMD = "domain_expansion"
@@ -78,6 +89,8 @@ CONFIRM = {
     "tutorial": {"tutorial", "tutorials"},
     "dashboard": {"dashboard", "dashboards"},
     "domain_expansion": {"domain", "domains", "expansion", "expansions"},
+    "camera": {"camera", "cameras"},
+    "autopilot": {"autopilot", "autopilots", "auto", "pilot"},
 }
 GO_WORDS = {"go", "goes", "car", "cars"}
 GO_REJECT = {"far", "for", "four", "fart", "father"}
@@ -279,6 +292,10 @@ class CarLink:
         for t in targets:
             self._raw_send("PING 0", (t, self.port))
 
+    def send_unreliable(self, msg):
+        """Autopilot MOVEs: a lost one is replaced by the next ~80 ms later."""
+        self._raw_send(msg)
+
     def send_reliable(self, msg_no_seq):
         seq = self._next_seq()
         msg = f"{msg_no_seq} {seq}"
@@ -459,7 +476,8 @@ class Stats:
                 self.last_run = None
             elif self.run and new == "WON":
                 t = time.monotonic() - self.run["t0"]
-                entry = {"id": max((e["id"] for e in self.board), default=0) + 1, "name": "",
+                entry = {"id": max((e["id"] for e in self.board), default=0) + 1,
+                         "name": "Autopilot" if self.run.get("autopilot") else "",
                          "time_s": round(t, 2), "cmds": self.run["cmds"],
                          "date": time.strftime("%Y-%m-%d %H:%M")}
                 self.board.append(entry)
@@ -473,6 +491,12 @@ class Stats:
             log(f"RUN FINISHED in {self.last_run['time_s']:.1f} s with {self.last_run['cmds']} commands")
             if self.on_win:
                 self.on_win()
+
+    def autopilot_run(self):
+        """The camera autopilot is driving this run: it goes on the leaderboard as "Autopilot"."""
+        with self.lock:
+            if self.run:
+                self.run["autopilot"] = True
 
     def link(self, up, addr):
         with self.lock:
@@ -662,8 +686,10 @@ class WebPages:
     so saying "dashboard" twice gives one fresh window in front, not two.
     """
     FILES = {"/help": "help.html", "/dashboard": "dashboard.html", "/clip": "clip.html",
+             "/camera": "camera.html", "/markers": "markers.html",
              "/style.css": "style.css", "/common.js": "common.js"}
-    TITLES = {"help": "Voice Car · How to play", "dashboard": "Voice Car · Live dashboard"}
+    TITLES = {"help": "Voice Car · How to play", "dashboard": "Voice Car · Live dashboard",
+              "camera": "Voice Car · Camera autopilot"}
     TYPES = {".html": "text/html", ".css": "text/css", ".js": "application/javascript",
              ".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
              ".mov": "video/quicktime", ".avi": "video/x-msvideo",
@@ -677,7 +703,9 @@ class WebPages:
     def __init__(self, stats, port):
         self.stats = stats
         self.port = port
-        self.windows = {"help": 0, "dashboard": 0, "clip": 0}
+        self.windows = {"help": 0, "dashboard": 0, "clip": 0, "camera": 0}
+        self.camera = None              # CameraAutopilot, set by main() when the camera is on
+        self.link = None
         self.last_popup = {}
         self.browser = find_app_browser()
         self.server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
@@ -781,6 +809,9 @@ class WebPages:
                     snap["windows"] = dict(web.windows)
                     self._send(200, json.dumps(snap).encode(), "application/json")
                     return
+                if path.startswith("/cam/") or path == "/api/vision":
+                    self._camera_get(path)
+                    return
                 name = web.FILES.get(path)
                 if name is None:
                     self._send(404, b"not found", "text/plain")
@@ -788,7 +819,45 @@ class WebPages:
                 with open(os.path.join(WEB_DIR, name), "rb") as f:
                     self._send(200, f.read(), web.TYPES[os.path.splitext(name)[1]])
 
+            def _camera_get(self, path):
+                cam = web.camera
+                if cam is None:
+                    self._send(503, b"camera autopilot is off (see the voice_bridge console)", "text/plain")
+                elif path == "/api/vision":
+                    with web.stats.lock:
+                        state, link_up = web.stats.state, web.stats.link_up
+                    snap = {"vision": cam.snapshot(), "state": state, "link_up": link_up,
+                            "windows": dict(web.windows)}
+                    self._send(200, json.dumps(snap).encode(), "application/json")
+                elif path == "/cam/qr.svg":
+                    self._send(200, cam.qr().encode(), "image/svg+xml")
+                elif path in ("/cam/top.jpg", "/cam/view.jpg"):
+                    data = cam.vision.jpeg("top" if path == "/cam/top.jpg" else "view")
+                    if data is None:
+                        self._send(404, b"no picture yet", "text/plain")
+                    else:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "image/jpeg")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                else:
+                    self._send(404, b"not found", "text/plain")
+
             def do_POST(self):
+                if self.path == "/api/camera":
+                    try:
+                        n = int(self.headers.get("Content-Length", 0))
+                        action = json.loads(self.rfile.read(min(n, 1000))).get("action", "")
+                    except (ValueError, AttributeError):
+                        action = ""
+                    if web.camera is None:
+                        ok, msg = False, "camera autopilot is off"
+                    else:
+                        ok, msg = web.camera.action(action)
+                    self._send(200, json.dumps({"ok": ok, "msg": msg}).encode(), "application/json")
+                    return
                 if self.path != "/api/name":
                     self._send(404, b"not found", "text/plain")
                     return
@@ -807,17 +876,47 @@ class WebPages:
 
 TUNE_RANGES = {"speed": (1, 100), "left": (100, 3000), "right": (100, 3000), "turn": (100, 3000)}
 TUNE_HELP = "type: speed <1-100>, left <ms>, right <ms>, turn <ms> (both turns), tune (show the values)"
+CAM_HELP = ("camera: camera (open the page), ap (start the autopilot), ap stop, ap scan (trace the tape again), "
+            "ap show, ap <setting> <value>")
 
 
-def read_tune_commands(link):
+def read_tune_commands(link, cam=None, web=None):
     """Calibration typed in this terminal -> TUNE over WiFi. The car keeps the value
-    until it reboots and answers with all its current values."""
+    until it reboots and answers with all its current values. Also the camera
+    autopilot's commands (CAM_HELP)."""
     while True:
         try:
             parts = input().lower().split()
         except (EOFError, OSError):
             return                   # no keyboard (e.g. started from a script)
         if not parts:
+            continue
+        if parts[0] in ("camera", "ap"):
+            if cam is None:
+                log("  the camera autopilot is off")
+            elif parts == ["camera"]:
+                if web:
+                    web.show("camera")
+                log(f"  phone link: {cam.url()}")
+            elif parts == ["ap"]:
+                cam.action("autopilot")
+            elif parts == ["ap", "stop"]:
+                cam.action("stop")
+            elif parts == ["ap", "scan"]:
+                cam.action("rescan")
+            elif parts == ["ap", "show"]:
+                snap = cam.ap.snapshot()
+                log(f"  settings {snap['tune']}  learned {snap['learn']}")
+            elif len(parts) == 3:
+                try:
+                    ok, msg = cam.ap.set_tune(parts[1], parts[2])
+                except ValueError:
+                    ok, msg = False, "not a number"
+                log("  " + msg)
+            else:
+                log("  " + CAM_HELP)
+            continue
+        if link is None:
             continue
         if parts == ["tune"]:
             link.send_reliable("TUNE show 0")
@@ -830,6 +929,8 @@ def read_tune_commands(link):
                 log(f"  {parts[0]} must be {lo}..{hi}")
         else:
             log("  " + TUNE_HELP)
+            if cam is not None:
+                log("  " + CAM_HELP)
 
 
 def list_mics():
@@ -916,7 +1017,11 @@ def main():
     ap.add_argument("--wav", help="feed a 16-bit mono .wav file instead of the mic (for testing)")
     ap.add_argument("--web-port", type=int, default=8765, help="local port of the tutorial/dashboard pages")
     ap.add_argument("--no-web", action="store_true", help="no pages, no pop-ups")
+    ap.add_argument("--cam-port", type=int, default=8766, help="https port the phone camera connects to")
+    ap.add_argument("--no-camera", action="store_true", help="no camera autopilot")
     args = ap.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")    # Windows console: never die on a "°" or "→"
 
     if args.list_mics:
         list_mics()
@@ -940,6 +1045,16 @@ def main():
         except OSError as e:
             log(f"pages off: port {args.web_port} busy ({e}); try --web-port")
     link = None if args.offline else CarLink(args.host, args.port, stats)
+    cam = None
+    if web and not args.no_camera:
+        try:
+            from autopilot import CameraAutopilot
+            cam = CameraAutopilot(link, args.cam_port, local_ipv4, stats)
+            web.camera = cam
+        except ImportError as e:
+            log(f"camera autopilot off: {e} (pip install -r requirements.txt)")
+        except OSError as e:
+            log(f"camera autopilot off: port {args.cam_port} busy ({e}); try --cam-port")
 
     where = "offline" if args.offline else (f"car at {args.host}:{args.port}" if args.host
                                              else f"car: searching the hotspot, port {args.port}")
@@ -949,9 +1064,12 @@ def main():
     if web:
         log(f'say "tutorial" for how to play + leaderboard ({web.url("help")}), '
             f'"dashboard" for live stats ({web.url("dashboard")})')
+    if cam:
+        log(f'say "camera" for the camera autopilot (phone link {cam.url()}), then "autopilot"')
     if link:
         log("calibration: " + TUNE_HELP)
-        threading.Thread(target=read_tune_commands, args=(link,), daemon=True).start()
+    if link or cam:
+        threading.Thread(target=read_tune_commands, args=(link, cam, web), daemon=True).start()
 
     stop_sent = False         # stop already sent from a partial in this utterance
     last_sent = ("", 0.0)
@@ -970,7 +1088,18 @@ def main():
             return
         last_sent = (cmd, now)
         score = int(round(conf * 100))
-        if cmd == SECRET_CMD:               # laptop-only easter egg
+        if cam is not None and cam.ap.running and cmd in CAR_CMDS:
+            cam.ap.cancel(f'the player said "{cmd}"')     # a voice command always wins
+        if cmd == AUTOPILOT_CMD:            # laptop-only: start the camera autopilot
+            if cam is None:
+                ok, msg = False, "the camera autopilot is off"
+            else:
+                ok, msg = cam.action("autopilot")
+                if web:
+                    web.show("camera")
+            log(f"  >>> AUTOPILOT ({score}%) [{how}] {msg}")
+            stats.event(cmd, conf, "auto" if ok else "rejected", msg)
+        elif cmd == SECRET_CMD:               # laptop-only easter egg
             clip = play_secret_clip(web)
             log(f"  >>> DOMAIN EXPANSION ({score}%) [{how}] " + (f"playing {clip}" if clip else "no clips found"))
             stats.event(cmd, conf, "egg", clip or "no clips in Secert_Folder")

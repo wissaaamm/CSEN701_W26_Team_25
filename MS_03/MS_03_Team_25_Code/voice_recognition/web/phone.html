@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice Car · Camera</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<style>
+  :root { color-scheme: dark; --cyan: #36e0ff; --green: #0aac23; --amber: #fbb315; --red: #dc3c3d; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 15px/1.4 -apple-system, system-ui, "Segoe UI", sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .bar { position: fixed; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 10px) 14px 10px; display: flex; gap: 8px; flex-wrap: wrap;
+         background: linear-gradient(#000c, #0000); z-index: 2; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: #000a; border: 1px solid #fff2; font-size: 13px; font-weight: 600; }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; background: #666; }
+  .chip.ok i { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .chip.bad i { background: var(--red); }
+  .ap { position: fixed; left: 14px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 86px); z-index: 2; text-align: center; text-shadow: 0 1px 6px #000; }
+  .ap .s { font-size: 22px; font-weight: 700; }
+  .ap .m { font-size: 14px; color: #ddd; }
+  .btns { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; gap: 10px; padding: 12px 14px calc(env(safe-area-inset-bottom) + 14px);
+          background: linear-gradient(#0000, #000c); }
+  button { flex: 1; padding: 15px 10px; border: 0; border-radius: 14px; font: inherit; font-size: 16px; font-weight: 700; color: #fff; }
+  .go { background: linear-gradient(135deg, #12b7d6, #338ced); }
+  .halt { background: var(--red); flex: 0.8; }
+  .scan { background: #ffffff22; flex: 0.7; }
+  .start { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; text-align: center; padding: 30px; background: #000; }
+  .start.hide { display: none; }
+  .start h1 { font-size: 26px; margin: 0 0 8px; }
+  .start p { color: #aaa; margin: 0 0 22px; }
+  .start button { flex: none; padding: 16px 30px; }
+  .err { color: #ff9a9a; margin-top: 18px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="overlay"></canvas>
+</div>
+<div class="bar">
+  <span id="cBoard" class="chip"><i></i>Board</span>
+  <span id="cCar" class="chip"><i></i>Car</span>
+  <span id="cFps" class="chip"><i></i>– fps</span>
+</div>
+<div class="ap"><div id="apStep" class="s"></div><div id="apMsg" class="m"></div></div>
+<div class="btns">
+  <button class="go" id="bGo">Autopilot</button>
+  <button class="halt" id="bStop">Stop</button>
+  <button class="scan" id="bScan">Re-scan</button>
+</div>
+
+<div id="start" class="start"><div>
+  <h1>Voice Car camera</h1>
+  <p>Hold the phone over the board so all four corner markers and the car are in view.</p>
+  <button class="go" id="bStart">Start camera</button>
+  <div id="err" class="err"></div>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const KEY = new URLSearchParams(location.search).get("k") || "";
+const video = $("video"), overlay = $("overlay"), ctx = overlay.getContext("2d");
+const grab = document.createElement("canvas"), gctx = grab.getContext("2d");
+const MAX_SIDE = 1280, MIN_PERIOD_MS = 66;
+let last = null, times = [], running = false;
+
+async function startCamera() {
+  $("err").textContent = "";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
+    video.srcObject = stream;
+    await video.play();
+    $("start").classList.add("hide");
+    try { await navigator.wakeLock.request("screen"); } catch (e) {}   // keep the screen on
+    if (!running) { running = true; loop(); }
+  } catch (e) {
+    $("err").textContent = !window.isSecureContext
+      ? "The camera needs the https link from the QR code."
+      : "Camera blocked: allow it in the browser settings, then tap Start again. (" + e.name + ")";
+  }
+}
+$("bStart").onclick = startCamera;
+startCamera();
+
+async function loop() {
+  while (true) {
+    const t0 = performance.now();
+    if (video.videoWidth) {
+      const s = Math.min(1, MAX_SIDE / Math.max(video.videoWidth, video.videoHeight));
+      grab.width = Math.round(video.videoWidth * s);
+      grab.height = Math.round(video.videoHeight * s);
+      gctx.drawImage(video, 0, 0, grab.width, grab.height);
+      const blob = await new Promise(r => grab.toBlob(r, "image/jpeg", 0.72));
+      try {
+        const res = await fetch("/frame?k=" + encodeURIComponent(KEY), { method: "POST", body: blob });
+        last = await res.json();
+        if (res.status === 403) { $("apStep").textContent = last.msg; }
+        times.push(performance.now());
+        while (times.length > 20) times.shift();
+      } catch (e) {
+        last = null;
+        $("apStep").textContent = "Can't reach the laptop";
+        $("apMsg").textContent = "Is this phone on the car's hotspot?";
+        await new Promise(r => setTimeout(r, 500));
+      }
+      draw();
+    }
+    const wait = MIN_PERIOD_MS - (performance.now() - t0);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  }
+}
+
+function chip(el, ok, text) { el.className = "chip " + (ok ? "ok" : "bad"); el.lastChild.textContent = text; }
+
+function draw() {
+  const W = overlay.clientWidth, H = overlay.clientHeight, dpr = window.devicePixelRatio || 1;
+  overlay.width = W * dpr; overlay.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!last || !last.ok) return;
+  const fps = times.length > 2 ? (times.length - 1) * 1000 / (times[times.length - 1] - times[0]) : 0;
+  chip($("cBoard"), last.board, last.board ? "Board locked" : "Board: show 2+ corner markers");
+  chip($("cCar"), last.car, last.car ? "Car" : "Car: not seen");
+  chip($("cFps"), fps > 6, fps.toFixed(0) + " fps");
+  if (last.ap) {
+    $("apStep").textContent = last.ap.running || last.ap.phase !== "off" ? last.ap.step : "";
+    $("apMsg").textContent = last.ap.msg || "";
+  }
+  // frame pixels -> screen (video is drawn with object-fit: contain)
+  const s = Math.min(W / last.w, H / last.h), ox = (W - last.w * s) / 2, oy = (H - last.h * s) / 2;
+  const P = p => [ox + p[0] * s, oy + p[1] * s];
+  function path(points, close) {
+    ctx.beginPath();
+    points.forEach((p, i) => { const [x, y] = P(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    if (close) ctx.closePath();
+  }
+  ctx.lineJoin = ctx.lineCap = "round";
+  if (last.outline) {
+    path(last.outline, true);
+    ctx.strokeStyle = "#0aac23cc"; ctx.lineWidth = 2.5; ctx.stroke();
+  }
+  if (last.route) {
+    path(last.route);
+    ctx.strokeStyle = "#36e0ff44"; ctx.lineWidth = 14; ctx.stroke();
+    ctx.strokeStyle = "#36e0ff"; ctx.lineWidth = 4; ctx.stroke();
+    last.route.forEach((p, i) => {
+      const [x, y] = P(p);
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = "#000c"; ctx.fill();
+      ctx.strokeStyle = "#36e0ff"; ctx.lineWidth = 2; ctx.stroke();
+    });
+  }
+  if (last.car_box) {
+    path(last.car_box, true);
+    ctx.fillStyle = "#fbb31533"; ctx.fill();
+    ctx.strokeStyle = "#fbb315"; ctx.lineWidth = 3; ctx.stroke();
+    const b = last.car_box, mid = [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2];
+    const c = [(b[0][0] + b[2][0]) / 2, (b[0][1] + b[2][1]) / 2];
+    const [x0, y0] = P(c), [x1, y1] = P([c[0] + (mid[0] - c[0]) * 2.2, c[1] + (mid[1] - c[1]) * 2.2]);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.strokeStyle = "#fbb315"; ctx.lineWidth = 4; ctx.stroke();
+  }
+}
+
+async function act(action) {
+  try {
+    const r = await fetch("/action?k=" + encodeURIComponent(KEY), { method: "POST", body: JSON.stringify({ action }) });
+    const j = await r.json();
+    $("apMsg").textContent = j.msg || "";
+  } catch (e) { $("apMsg").textContent = "Can't reach the laptop"; }
+}
+$("bGo").onclick = () => act("autopilot");
+$("bStop").onclick = () => act("stop");
+$("bScan").onclick = () => act("rescan");
+</script>
+</body>
+</html>

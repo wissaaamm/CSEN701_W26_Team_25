@@ -16,6 +16,7 @@ enum class EvType : uint8_t {
     ACTIVATION_TIMEOUT,   // activation timer: no "go car" in time (arg = listen generation)
     LINK_LOST,            // net_task: no packet from the laptop for NET_LINK_TIMEOUT_MS
     LINK_OK,              // net_task: laptop packets again
+    MOVE,                 // net_task: camera autopilot asks for a short timed motor run (arg = move_pack())
 };
 
 struct SysEvent {
@@ -28,6 +29,7 @@ struct SysEvent {
 // supervisor -> drive_task (q_drive). TUNE_* are calibration, from the USB console or the laptop.
 enum class DriveOp : uint8_t {
     STOP, FORWARD, LEFT, RIGHT, RESET,
+    MOVE,   // camera autopilot: left/right speed for a few ms, then stop (turn_id = move_pack())
     TUNE_FORWARD_PCT, TUNE_LEFT_MS, TUNE_RIGHT_MS, TUNE_TURN_MS, TUNE_SHOW
 };
 
@@ -35,6 +37,14 @@ struct DriveCmd {
     DriveOp  op;
     uint32_t turn_id;   // LEFT / RIGHT: echoed back in TURN_DONE. TUNE_*: the new value
 };
+
+// MOVE packed into one 32-bit word: left and right speed -100..100 (%), time 0..65535 ms
+constexpr uint32_t move_pack(int left_pct, int right_pct, uint32_t ms) {
+    return static_cast<uint32_t>(left_pct + 100) | static_cast<uint32_t>(right_pct + 100) << 8 | ms << 16;
+}
+constexpr int      move_left(uint32_t m) { return static_cast<int>(m & 0xFF) - 100; }
+constexpr int      move_right(uint32_t m) { return static_cast<int>((m >> 8) & 0xFF) - 100; }
+constexpr uint32_t move_ms(uint32_t m) { return m >> 16; }
 
 // supervisor -> feedback_task (q_feedback)
 enum class FbOp : uint8_t { LED, ERROR_BEEPS, REWARD, ALL_OFF, SERVO_ANGLE };

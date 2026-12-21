@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice Car · Camera autopilot</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { overflow: hidden; }
+  .cam { height: calc(100vh - 57px); display: grid; grid-template-columns: auto minmax(360px, 1fr); gap: 20px; padding: 18px 24px; }
+
+  /* ---- setup: QR code */
+  .setup { position: fixed; inset: 57px 0 0 0; z-index: 4; background: var(--bg); display: grid; place-items: center; transition: opacity .4s; }
+  .setup.hide { opacity: 0; pointer-events: none; }
+  .setup-card { display: grid; grid-template-columns: auto 430px; gap: 40px; align-items: center; }
+  .qr { background: #fff; border-radius: 22px; padding: 14px; width: min(46vh, 420px); aspect-ratio: 1; box-shadow: 0 0 0 1px var(--line), 0 20px 60px #0009; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .setup h1 { font-size: 34px; margin-bottom: 8px; }
+  .setup .lede { color: var(--text-2); font-size: 16px; margin-bottom: 22px; }
+  .url { font-family: var(--mono); font-size: 12.5px; color: var(--text-3); margin-top: 14px; word-break: break-all; }
+
+  .checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .checks li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+  .checks .ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; background: var(--panel-2); color: var(--text-3); }
+  .checks li.ok { border-color: color-mix(in srgb, var(--green) 50%, var(--line)); }
+  .checks li.ok .ic { background: var(--green); color: #0f1115; }
+  .checks div > b { display: block; }
+  .checks span { color: var(--text-2); font-size: 13.5px; }
+  .checks span b { color: var(--text); }
+
+  /* ---- live: bird's-eye map */
+  .map-wrap { position: relative; height: 100%; aspect-ratio: 80.5 / 120; border-radius: 16px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px var(--line); }
+  .map-wrap img, .map-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .map-wrap img { object-fit: fill; filter: saturate(.75) brightness(.8); }
+  .map-label { position: absolute; left: 12px; top: 10px; z-index: 2; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #fff; background: #0009; padding: 4px 9px; border-radius: 999px; }
+  .route-glow { fill: none; stroke: #36e0ff; stroke-opacity: .25; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+  .route { fill: none; stroke: #36e0ff; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; }
+  .route.draw { animation: draw 1.6s ease-out forwards; }
+  @keyframes draw { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
+  .seg-now { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 2 2; animation: march 0.6s linear infinite; }
+  @keyframes march { to { stroke-dashoffset: -4; } }
+  .corner circle { fill: #0f1115; stroke: #36e0ff; stroke-width: .5; }
+  .corner text { fill: #36e0ff; font-size: 2.6px; font-weight: 700; text-anchor: middle; dominant-baseline: central; font-family: Segoe UI, sans-serif; }
+  .trail { fill: none; stroke: #fbb315; stroke-width: .7; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
+  .car-body { fill: #fbb315; fill-opacity: .18; stroke: #fbb315; stroke-width: .6; }
+  .car-nose { fill: #fbb315; }
+  .target { fill: none; stroke: #fff; stroke-width: .5; }
+  .scan { position: absolute; left: 0; right: 0; height: 18%; z-index: 1; background: linear-gradient(transparent, #36e0ff33, transparent); animation: scan 2.2s linear infinite; display: none; }
+  .scanning .scan { display: block; }
+  @keyframes scan { from { top: -18%; } to { top: 100%; } }
+
+  /* ---- right column */
+  .side { display: grid; grid-template-rows: auto auto 1fr; gap: 16px; min-height: 0; }
+  .ap-phase { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
+  .ap-step { font-size: 34px; font-weight: 650; line-height: 1.15; margin-top: 4px; }
+  .ap-msg { color: var(--text-2); min-height: 22px; margin-top: 4px; }
+  .ap.drive .ap-phase, .ap.turn .ap-phase { color: #36e0ff; }
+  .ap.won .ap-phase { color: var(--blue); }
+  .ap.stopped .ap-phase, .ap.lost .ap-phase { color: var(--orange); }
+  .progress { display: flex; gap: 6px; margin: 16px 0 6px; }
+  .progress i { flex: 1; height: 8px; border-radius: 4px; background: var(--panel-2); }
+  .progress i.done { background: #36e0ff88; }
+  .progress i.now { background: #36e0ff; box-shadow: 0 0 12px #36e0ff; }
+  .gauges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  .gauge { background: var(--panel-2); border-radius: 12px; padding: 10px 12px; }
+  .gauge .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .gauge .v small { font-size: 13px; color: var(--text-2); font-weight: 500; margin-left: 2px; }
+  .gauge .k { font-size: 12px; color: var(--text-2); }
+  .btns { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .btns button { padding: 11px 18px; font-size: 15px; border-radius: 10px; }
+  .btns .go { background: linear-gradient(135deg, #12b7d6, var(--blue)); }
+  .btns .halt { background: var(--red); }
+  .btns .ghost { background: var(--panel-2); border: 1px solid var(--line); }
+  .btns button:disabled { opacity: .35; cursor: default; }
+  .toast { margin-top: 10px; font-size: 14px; min-height: 20px; color: var(--yellow); }
+  .phone-view { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 14px; align-items: start; min-height: 0; }
+  .phone-view img { width: 100%; height: 30vh; object-fit: contain; border-radius: 10px; background: #000; display: block; }
+  .mini-qr { background: #fff; border-radius: 10px; padding: 6px; }
+  .mini-qr svg { width: 100%; display: block; }
+  .small { font-size: 12.5px; color: var(--text-2); margin-top: 6px; }
+  .bottom { min-height: 0; overflow: auto; }
+
+  .won-overlay { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; background: radial-gradient(circle, #338ced55, #0f1115ee 70%); }
+  .won-overlay.show { display: grid; animation: pop .5s ease-out; }
+  .won-overlay .box { text-align: center; }
+  .won-overlay .t1 { font-size: 22px; letter-spacing: .25em; text-transform: uppercase; color: #9cc8ff; font-weight: 700; }
+  .won-overlay .t2 { font-size: 110px; font-weight: 750; font-family: var(--mono); line-height: 1.05; }
+  .won-overlay .t3 { color: var(--text-2); font-size: 18px; }
+  @keyframes pop { from { transform: scale(1.08); opacity: 0; } to { transform: none; opacity: 1; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark">25</span>Voice Car <small>Camera autopilot</small></div>
+  <div class="pills"><span id="camPill" class="pill"></span><span id="statePill" class="pill"></span><span id="linkPill" class="pill"></span></div>
+</header>
+
+<!-- shown until a phone is streaming -->
+<section id="setup" class="setup">
+  <div class="setup-card">
+    <div>
+      <div id="qr" class="qr"></div>
+      <div id="url" class="url"></div>
+    </div>
+    <div>
+      <h1>Give the car eyes</h1>
+      <p class="lede">Scan with any phone on the car's hotspot. No app needed.</p>
+      <ul class="checks">
+        <li id="ck1"><span class="ic">1</span><div><b>Scan the code &amp; open the link</b><span>The phone warns that the connection isn't private (it's this laptop's own certificate): iPhone <b>Show Details → visit this website</b>, Android <b>Advanced → Proceed</b>.</span></div></li>
+        <li id="ck2"><span class="ic">2</span><div><b>Allow the camera, point it at the board</b><span id="ck2t">The whole board in view, about 1.2–1.5 m above it.</span></div></li>
+        <li id="ck3"><span class="ic">3</span><div><b>Car marker in view</b><span>Put the car at START, marker on its roof.</span></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<main class="cam">
+  <div id="map" class="map-wrap">
+    <span class="map-label">Bird's-eye view · live</span>
+    <img id="top" alt="">
+    <div class="scan"></div>
+    <svg id="svg" viewBox="0 0 80.5 120" preserveAspectRatio="none">
+      <polyline id="routeGlow" class="route-glow" points=""/>
+      <polyline id="route" class="route" points=""/>
+      <line id="segNow" class="seg-now" x1="0" y1="0" x2="0" y2="0" visibility="hidden"/>
+      <g id="corners"></g>
+      <polyline id="trail" class="trail" points=""/>
+      <circle id="target" class="target" r="1.6" visibility="hidden"/>
+      <g id="car" visibility="hidden">
+        <rect class="car-body" x="-11" y="-7.5" width="22" height="15" rx="2.5"/>
+        <path class="car-nose" d="M 11.5 0 L 6.5 -3.6 L 6.5 3.6 Z"/>
+      </g>
+    </svg>
+  </div>
+
+  <div class="side">
+    <section id="ap" class="panel ap">
+      <div id="apPhase" class="ap-phase">Autopilot</div>
+      <div id="apStep" class="ap-step">Standing by</div>
+      <div id="apMsg" class="ap-msg"></div>
+      <div id="progress" class="progress"></div>
+      <div class="gauges">
+        <div class="gauge"><div class="v" id="gTime">0.0<small>s</small></div><div class="k">Run time</div></div>
+        <div class="gauge"><div class="v" id="gRem">–</div><div class="k">To the next turn</div></div>
+        <div class="gauge"><div class="v" id="gLat">–</div><div class="k">Off the tape's middle</div></div>
+        <div class="gauge"><div class="v" id="gSpeed">–</div><div class="k">Speed</div></div>
+      </div>
+      <div class="btns">
+        <button id="bGo" class="go">Start autopilot</button>
+        <button id="bStop" class="halt">Stop</button>
+        <button id="bScan" class="ghost">Re-scan track</button>
+      </div>
+      <div id="toast" class="toast"></div>
+      <p class="hint">Say <q>autopilot</q> to start, <q>stop</q> to stop. The button on the car resets everything.</p>
+    </section>
+
+    <section class="panel phone-view">
+      <div>
+        <h2>Phone camera</h2>
+        <img id="view" alt="">
+      </div>
+      <div>
+        <h2>Join</h2>
+        <div id="miniQr" class="mini-qr"></div>
+        <div id="camInfo" class="small"></div>
+      </div>
+    </section>
+
+    <section class="panel bottom">
+      <h2>What the camera found</h2>
+      <div class="kv" id="facts"></div>
+    </section>
+  </div>
+</main>
+
+<div id="won" class="won-overlay"><div class="box">
+  <div class="t1">Autopilot · maze solved</div>
+  <div id="wonTime" class="t2">0.0 s</div>
+  <div class="t3">Limit switch hit · LED blue · reward released</div>
+</div></div>
+
+<div id="banner" class="banner"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const myWindow = Number(new URLSearchParams(location.search).get("w") || 0);
+let lastFrame = -1, loadingTop = false, loadingView = false, qrUrl = "", trackKey = "", wonShownFor = -1, runId = 0, lastPhase = "";
+
+const STATE_NAMES = { INERT: "Inert", LISTEN: "Listening", IDLE: "Stopped", FORWARD: "Forward", TURNING: "Turning", WON: "Won" };
+
+function pill(el, color, text) { el.innerHTML = `<span class="dot bg-${color} on c-${color}"></span>${text}`; }
+function pts(list) { return list.map(p => p.join(",")).join(" "); }
+function refresh(img, url, flag) {
+  if (window[flag]) return;
+  window[flag] = true;
+  const next = new Image();
+  next.onload = () => { img.src = next.src; window[flag] = false; };
+  next.onerror = () => { window[flag] = false; };
+  next.src = url;
+}
+
+async function post(action) {
+  try {
+    const r = await fetch("/api/camera", { method: "POST", body: JSON.stringify({ action }) });
+    const j = await r.json();
+    $("toast").textContent = j.msg || "";
+  } catch (e) { $("toast").textContent = "voice_bridge.py isn't answering"; }
+}
+$("bGo").onclick = () => post("autopilot");
+$("bStop").onclick = () => post("stop");
+$("bScan").onclick = () => post("rescan");
+
+function drawTrack(track, info) {
+  const key = JSON.stringify(track);
+  if (key === trackKey) return;
+  trackKey = key;
+  const route = $("route");
+  $("corners").innerHTML = "";
+  if (!track) { route.setAttribute("points", ""); $("routeGlow").setAttribute("points", ""); return; }
+  route.setAttribute("points", pts(track));
+  $("routeGlow").setAttribute("points", pts(track));
+  const len = route.getTotalLength();
+  route.style.setProperty("--len", len);
+  route.style.strokeDasharray = len;
+  route.classList.remove("draw"); void route.getBBox(); route.classList.add("draw");
+  track.forEach((p, i) => {
+    const label = i === 0 ? "S" : i === track.length - 1 ? "★" : String(i);
+    $("corners").insertAdjacentHTML("beforeend",
+      `<g class="corner"><circle cx="${p[0]}" cy="${p[1]}" r="2.4"/><text x="${p[0]}" y="${p[1]}">${label}</text></g>`);
+  });
+}
+
+function render(s) {
+  if (myWindow && s.windows && s.windows.camera > myWindow) { window.close(); return; }
+  const v = s.vision, ap = v.ap;
+
+  // pills
+  pill($("camPill"), v.phone ? "green" : "red", v.phone ? `Camera: ${v.fps} fps` : "Camera: no phone");
+  pill($("statePill"), s.link_up ? (s.state === "WON" ? "blue" : s.state === "LISTEN" ? "yellow" : s.state === "INERT" ? "gray" : "green") : "gray",
+       "Car: " + (s.link_up ? (STATE_NAMES[s.state] || s.state) : "–"));
+  pill($("linkPill"), s.link_up ? "green" : "red", s.link_up ? "Wi-Fi: car connected" : "Wi-Fi: no car");
+
+  // setup screen until frames arrive
+  $("setup").classList.toggle("hide", v.phone);
+  if (v.url !== qrUrl) {
+    qrUrl = v.url;
+    fetch("/cam/qr.svg").then(r => r.text()).then(svg => { $("qr").innerHTML = svg; $("miniQr").innerHTML = svg; });
+    $("url").textContent = v.url;
+  }
+  $("ck1").classList.toggle("ok", v.phone_ever);
+  $("ck2").classList.toggle("ok", v.board);
+  $("ck2t").textContent = v.phone ? `Board markers seen: ${v.markers.filter(m => m <= 3).length} of 4` : "The whole board in view, about 1.2–1.5 m above it.";
+  $("ck3").classList.toggle("ok", !!(v.car && v.car.fresh));
+
+  // pictures
+  if (v.frame !== lastFrame) {
+    lastFrame = v.frame;
+    if (v.board) refresh($("top"), "/cam/top.jpg?f=" + v.frame, "loadingTop");
+    refresh($("view"), "/cam/view.jpg?f=" + v.frame, "loadingView");
+  }
+  $("map").classList.toggle("scanning", v.phone && v.board && !v.track);
+
+  drawTrack(v.track, v.track_info);
+  const car = v.car;
+  if (car && car.fresh) {
+    $("car").setAttribute("visibility", "visible");
+    $("car").setAttribute("transform", `translate(${car.x} ${car.y}) rotate(${car.th})`);
+  } else {
+    $("car").setAttribute("visibility", "hidden");
+  }
+  $("trail").setAttribute("points", pts(ap.trail || []));
+  if (ap.running && ap.target) {
+    $("target").setAttribute("visibility", "visible");
+    $("target").setAttribute("cx", ap.target[0]); $("target").setAttribute("cy", ap.target[1]);
+  } else $("target").setAttribute("visibility", "hidden");
+  const seg = v.track && ap.running && ap.seg != null ? [v.track[ap.seg], v.track[ap.seg + 1]] : null;
+  if (seg && seg[1]) {
+    const l = $("segNow");
+    l.setAttribute("visibility", "visible");
+    l.setAttribute("x1", seg[0][0]); l.setAttribute("y1", seg[0][1]); l.setAttribute("x2", seg[1][0]); l.setAttribute("y2", seg[1][1]);
+  } else $("segNow").setAttribute("visibility", "hidden");
+
+  // autopilot panel
+  const phaseNames = { off: "Autopilot · standing by", plan: "Autopilot · planning", turn: "Autopilot · turning", drive: "Autopilot · driving",
+                       lost: "Autopilot · car out of view", won: "Autopilot · finished", stopped: "Autopilot · stopped" };
+  $("ap").className = "panel ap " + ap.phase;
+  $("apPhase").textContent = phaseNames[ap.phase] || ap.phase;
+  $("apStep").textContent = ap.phase === "off" ? (v.track ? "Ready" : "Looking for the track…") : ap.step;
+  $("apMsg").textContent = ap.phase === "off"
+    ? (v.track ? `${v.track_info.turns + 1} straights, ${v.track_info.turns} turns traced. Say “autopilot”.` : "Needs the board markers and the car marker in view.")
+    : (ap.msg || "");
+  const n = ap.segs || (v.track ? v.track.length - 1 : 0);
+  let bars = "";
+  for (let i = 0; i < n; i++) bars += `<i class="${ap.seg > i || ap.phase === "won" ? "done" : ap.seg === i && ap.running ? "now" : ""}"></i>`;
+  $("progress").innerHTML = bars;
+  $("gTime").innerHTML = `${(ap.elapsed != null ? ap.elapsed : 0).toFixed(1)}<small>s</small>`;
+  $("gRem").innerHTML = ap.running && ap.s_rem != null ? `${Math.max(0, ap.s_rem).toFixed(0)}<small>cm</small>` : "–";
+  $("gLat").innerHTML = ap.running && ap.lat != null ? `${Math.abs(ap.lat).toFixed(1)}<small>cm</small>` : "–";
+  $("gSpeed").innerHTML = car && car.fresh ? `${car.speed.toFixed(0)}<small>cm/s</small>` : "–";
+  $("bGo").disabled = ap.running;
+  if (s.vision.last_action && s.vision.last_action.msg) $("toast").textContent = s.vision.last_action.msg;
+  else if (!ap.running && ap.phase === "stopped") $("toast").textContent = ap.msg;
+
+  if (ap.phase === "plan" && lastPhase !== "plan") { trackKey = ""; drawTrack(v.track); }   // replay the route animation
+  if (ap.phase === "won" && lastPhase !== "won") {
+    $("wonTime").textContent = (ap.elapsed != null ? ap.elapsed : 0).toFixed(1) + " s";
+    $("won").classList.add("show");
+    setTimeout(() => $("won").classList.remove("show"), 6000);
+  }
+  lastPhase = ap.phase;
+
+  // facts
+  const errs = Object.entries(v.board_err || {}).map(([m, e]) => `#${m} ${e} cm`).join(", ");
+  const facts = [
+    ["Board markers in view", v.markers.filter(m => m <= 3).join(", ") || "none"],
+    ["Marker fit error", errs || "–"],
+    ["Marker 0 position", v.marker0_learned ? "learned" : "not yet (needs all 4 in view once)"],
+    ["Car", car ? `${car.x}, ${car.y} cm · ${car.th}°` : "not seen"],
+    ["Phone height", car && car.cam_height ? `${(car.cam_height / 100).toFixed(2)} m` : "–"],
+    ["Tape", v.track_info && v.track_info.tape_cm ? `${v.track_info.tape_cm} cm wide` : "–"],
+    ["Learned pivot", ap.learn ? `${ap.learn.pivot_rate}°/ms · fine ${ap.learn.pivot_rate_fine}°/ms` : "–"],
+    ["Learned stop lead", ap.learn ? `${ap.learn.stop_lead} cm` : "–"],
+  ];
+  $("facts").innerHTML = facts.map(([k, val]) => `<span>${k}</span><span>${val}</span>`).join("");
+  $("camInfo").textContent = v.phone ? `${v.fps} fps` : "no phone yet";
+}
+
+async function tick() {
+  try {
+    const r = await fetch("/api/vision", { cache: "no-store" });
+    render(await r.json());
+    $("banner").classList.remove("show");
+  } catch (e) {
+    $("banner").textContent = "Lost contact with voice_bridge.py — is it still running?";
+    $("banner").classList.add("show");
+  }
+  setTimeout(tick, 100);
+}
+tick();
+</script>
+</body>
+</html>

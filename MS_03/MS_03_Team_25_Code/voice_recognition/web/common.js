@@ -23,11 +23,13 @@ const RESULTS = {
   rejected: { label: "Failed the check", icon: "✕", color: "var(--red)" },
   ignored:  { label: "Inside a sentence", icon: "–", color: "var(--gray)" },
   egg:      { label: "Easter egg",       icon: "★", color: "#9887ef" },
+  auto:     { label: "Autopilot on",     icon: "◎", color: "#36e0ff" },
 };
 
 const CMD_NAMES = {
   go_car: "Go Car", forward: "Forward", left: "Left", right: "Right", stop: "Stop",
   unknown: "Wrong phrase", tutorial: "Tutorial", dashboard: "Dashboard", domain_expansion: "Domain Expansion",
+  camera: "Camera", autopilot: "Autopilot",
 };
 
 function esc(s) {
