@@ -33,7 +33,7 @@ constexpr bool     MOTOR_RIGHT_INVERT = true;
 constexpr int      MOTOR_FORWARD_PCT   = 33;    // slow, so "stop" lands in time (calibrated on the car 2026-12-17)
 constexpr int      MOTOR_TURN_FAST_PCT = 100;   // outer wheels
 constexpr int      MOTOR_TURN_SLOW_PCT = 0;     // inner wheels ("reduced speed")
-constexpr uint32_t T_TURN_LEFT_MS  = 398;       // 90 deg turn times, calibrated on the car 2026-12-17.
+constexpr uint32_t T_TURN_LEFT_MS  = 407;       // 90 deg turn times, calibrated on the car 2026-12-17.
 constexpr uint32_t T_TURN_RIGHT_MS = 375;       // Tune live: type "left <ms>" / "right <ms>" in voice_bridge or the console
 
 // Camera autopilot (voice_recognition/autopilot.py): longest motor run one MOVE message may ask for.
