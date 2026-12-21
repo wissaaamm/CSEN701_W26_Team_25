@@ -106,3 +106,13 @@ i dont understand 2, 4
 3. the entire width of board is 80-81 and height 120
 
 [2026-12-21] what are the commands for it? also given my maze show me an illustration where i should tape shit
+
+[2026-12-21] ok so, i say camera scan the qr code then just say autopilot? also does the height of car matter?
+
+[2026-12-21] ok if i put draw on black tape would it still work?
+
+[2026-12-21] if i do it on my phone (the one thats outputing hotspot) would it work? and also why did you edit camera? it is fine i can just not draw on it if you want
+
+[2026-12-21] ok so the things i gotta do i just reflash the pico, stick on the boxes on maze and adjust the height value?
+
+anything else?
