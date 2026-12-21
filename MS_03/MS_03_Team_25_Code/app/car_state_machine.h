@@ -27,7 +27,7 @@ public:
     virtual void drive(DriveOp op, uint32_t turn_id = 0) = 0;
     virtual void led(RgbColor c) = 0;
     virtual void error_beeps() = 0;          // 3 short beeps
-    virtual void release_reward() = 0;       // servo rest -> release angle (~90 deg turn) for SERVO_RELEASE_HOLD_MS, then back
+    virtual void release_reward() = 0;       // servo rest -> release angle for SERVO_RELEASE_HOLD_MS, then back
     virtual void all_off() = 0;              // LED off, buzzer off, servo to rest
     virtual void start_activation_timer(uint32_t generation) = 0;
     virtual void stop_activation_timer() = 0;

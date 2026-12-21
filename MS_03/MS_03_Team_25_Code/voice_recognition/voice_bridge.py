@@ -1008,7 +1008,7 @@ def main():
     ap.add_argument("--mic", type=int, default=None, help="input device number (see --list-mics)")
     ap.add_argument("--model", default=DEFAULT_MODEL, help="path to the vosk model folder")
     ap.add_argument("--threshold", type=float, default=0.50, help="min confidence to send a command")
-    ap.add_argument("--forward-threshold", type=float, default=0.50,
+    ap.add_argument("--forward-threshold", type=float, default=0.40,
                     help="min confidence for forward (it scores lower than the other words)")
     ap.add_argument("--host", default=None, help="car address (default: find it on the hotspot)")
     ap.add_argument("--port", type=int, default=4210, help="car UDP port")

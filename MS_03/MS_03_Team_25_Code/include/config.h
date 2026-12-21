@@ -22,7 +22,7 @@ constexpr uint32_t SERVO_PWM_FREQ_HZ = 50;
 constexpr uint32_t SERVO_MIN_PULSE_US = 500;
 constexpr uint32_t SERVO_MAX_PULSE_US = 2500;
 constexpr float    SERVO_REST_ANGLE      = 48.0f;    // calibrated on the car 2026-12-16
-constexpr float    SERVO_RELEASE_ANGLE   = 150.0f;   // pushes the reward into the bin (was 135, changed 2026-12-20)
+constexpr float    SERVO_RELEASE_ANGLE   = 0.0f;     // pushes the reward into the bin (was 150 until 2026-12-21)
 constexpr uint32_t SERVO_RELEASE_HOLD_MS = 10000;   // team choice 2026-12-16 (spec says 2 s)
 
 // Motors
