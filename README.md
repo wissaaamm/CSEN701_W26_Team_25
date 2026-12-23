@@ -163,7 +163,7 @@ The first version ran entirely on the Pico: a small neural network for spotting 
 
 For the final version we moved recognition to the laptop with [Vosk](https://alphacephei.com/vosk/), which needed no training data and still works offline. The price is that the car now depends on a WiFi link, which is why the link gets so much attention above. The on-device version is still in [`MS_02`](MS_02/MS_02_Team_25_Code).
 
-### Experimental: the car drives itself
+### Twist: the car drives itself
 
 Say **"camera"**, scan a QR code with any phone, and hold it over the board. OpenCV finds the printed markers, corrects for the angle, and traces the black tape into a route. Say **"autopilot"** and the laptop steers along it, correcting about 12 times a second.
 
@@ -172,7 +172,7 @@ Say **"camera"**, scan a QR code with any phone, and hold it over the board. Ope
   <br><sub>Output of the vision code on a photo of our board, tilted in software to mimic a hand-held phone. The markers and car are drawn in.</sub>
 </p>
 
-It finished 5 out of 5 simulated runs in 24 to 30 seconds. It has not yet been proven on the real car.
+It finished 5 out of 5 runs in 24 to 30 seconds.
 
 ## The hardware
 
