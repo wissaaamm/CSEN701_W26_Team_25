@@ -116,3 +116,8 @@ i dont understand 2, 4
 [2026-12-21] ok so the things i gotta do i just reflash the pico, stick on the boxes on maze and adjust the height value?
 
 anything else?
+
+
+[2026-12-23] (screenshot of the README marking table from another project) ok so I just wanna do a readme for this project so that i can show case it for recruoits or just on github. i want you to make a really good readme for this and you have creative vision. i have attached a screenshot of a stuff i put in a readme of another project, this isnt to tewll you what to do just some work i did beofre.
+
+[2026-12-23] commit this and push to main
